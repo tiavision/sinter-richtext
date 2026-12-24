@@ -181,6 +181,10 @@ test('split: the preview is live beside the source, with the app\'s fill for lin
   expect(await p.$eval('.preview a', (e) => [e.className, e.textContent])).toEqual(['ext', 'the site ↗']);
   expect(await p.getAttribute('textarea', 'placeholder')).toBe('Write in markdown');
   expect(await p.getAttribute('textarea', 'rows')).toBe('12');
+  // the page's own help text, and aria-invalid from the page
+  expect(await p.$eval('textarea', (t) => [t.getAttribute('aria-describedby'), t.getAttribute('aria-invalid')])).toEqual(['notes-help', null]);
+  await p.fill('textarea', 'x'.repeat(201));
+  await p.waitForFunction(() => document.querySelector('textarea')?.getAttribute('aria-invalid') === 'true');
   await check();
 });
 

@@ -6,9 +6,11 @@
   <title>@tiaforge-ui/sinter-richtext: side by side</title>
 </head>
 <body>
-  <!-- The source and the preview side by side, the preview live; links in the preview take the app's fill -->
+  <!-- The source and the preview side by side, the preview live; links in the preview take the app's fill.
+       The page draws the help itself and points the textarea at it. -->
   <main data-sn-state="{ draft: '' }">
-    <rt-editor id="notes" data-sn-model="draft" data-sn-with="{ label: 'Notes', layout: 'split', placeholder: 'Write in markdown', rows: 12 }">
+    <small id="notes-help">At most 200 characters.</small>
+    <rt-editor id="notes" data-sn-model="draft" data-sn-with="{ label: 'Notes', layout: 'split', placeholder: 'Write in markdown', rows: 12, describedby: 'notes-help', invalid: draft.length > 200 }">
       <md-doc slot="preview" data-sn-with="{ doc: md.parse(draft) }"><a slot="link" class="ext" data-sn-attr="{ href: $slot.node.url }"><slot></slot> ↗</a></md-doc>
     </rt-editor>
   </main>
