@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>@tiaforge-ui/sinter-richtext: the visual editor</title>
+</head>
+<body>
+  <!-- The text as it will look, its markdown below; and one with few formats, its own buttons and places to link to -->
+  <main data-sn-state="{ draft: '# Fish & chips\n\nA *short* history of [fish](https://example.com/fish)\nand __chips__.\n\n* London\n* Lancashire\n\n| Town | Year |\n|---|---|\n| Mossley | 1863 |\n\nSee [[Potatoes]].\n', mode: 'visual' }">
+    <rt-visual id="post" data-sn-model="draft" data-sn-with="{ label: 'Post', mode: mode === 'markdown' ? 'markdown' : 'visual', layout: 'split', placeholder: 'Write something' }" data-sn-on-mode="mode = $event.detail">
+      <md-doc slot="preview" data-sn-with="{ doc: md.parse(draft) }"></md-doc>
+    </rt-visual>
+    <pre id="draft" data-sn-text="draft"></pre>
+    <output id="mode" data-sn-text="mode"></output>
+    <button id="outside" type="button" data-sn-on-click="draft = draft.replace('[[Potatoes]]', '[Potatoes](entry:1~potatoes)')">Save</button>
+  </main>
+  <form id="few" data-sn-state="{ note: '', sent: '' }" data-sn-on-submit="$event.preventDefault(); sent = note; note = ''">
+    <small id="note-help">Up to 20 characters.</small>
+    <rt-visual data-sn-model="note" data-sn-with="{ label: 'Note', fixed: true, allow: ['bold', 'link'], complete: true, links: [{ value: 'page:about', label: 'Pages › About us' }], required: true, maxlength: 20, describedby: 'note-help', invalid: note.length > 20 }">
+      <span slot="toolbar">
+        <button type="button" data-rt-command="bold">Bold</button>
+        <button type="button" data-rt-command="link">Link</button>
+      </span>
+    </rt-visual>
+    <button id="send">Send</button>
+    <pre id="sent" data-sn-text="sent"></pre>
+  </form>
+</body>
+</html>

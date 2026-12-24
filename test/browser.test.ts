@@ -46,6 +46,7 @@ afterAll(async () => {
 /** a tab on `path` that records every policy violation and console error */
 async function open(path: string): Promise<{ page: Page; check: () => Promise<void> }> {
   const p = await browser.newPage();
+  p.setDefaultTimeout(8000);
   const errors: string[] = [];
   p.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   p.on('pageerror', (e) => errors.push(e.message));
@@ -54,7 +55,7 @@ async function open(path: string): Promise<{ page: Page; check: () => Promise<vo
     document.addEventListener('securitypolicyviolation', (e) => (window as unknown as { __v: string[] }).__v.push(`${e.violatedDirective} ${e.sample}`));
   });
   await p.goto(base + path);
-  await p.waitForFunction(() => document.documentElement.hasAttribute('data-sn-ready') || !!document.querySelector('textarea'));
+  await p.waitForFunction(() => document.documentElement.hasAttribute('data-sn-ready') || !!document.querySelector('textarea, .ProseMirror'));
   return { page: p, check: async () => {
     expect(await p.evaluate(() => (window as unknown as { __v: string[] }).__v)).toEqual([]);
     expect(errors).toEqual([]);
@@ -237,4 +238,228 @@ test('a form: its own toolbar, the comment policy in the preview, the value rese
   await p.click('text=Write');
   expect(await value(p)).toBe(''); // the page set its state, and the textarea followed
   await check();
+});
+
+// <rt-visual> -------------------------------------------------------------------------------------------------------
+
+const POST = '# Fish & chips\n\nA *short* history of [fish](https://example.com/fish)\nand __chips__.\n\n* London\n* Lancashire\n\n| Town | Year |\n|---|---|\n| Mossley | 1863 |\n\nSee [[Potatoes]].\n';
+const draft = (p: Page) => p.$eval('#draft', (e) => e.textContent);
+const TEXT = '#post .ProseMirror';
+/** the cursor (or a selection) on `words` of the text: at their end, or over them */
+const put = (p: Page, words: string, over = false, root = TEXT) => p.$eval(root, (el, [w, o]) => {
+  const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+    const i = n.textContent!.indexOf(w as string);
+    if (i < 0) continue;
+    (el as HTMLElement).focus();
+    const end = i + (w as string).length;
+    document.getSelection()!.setBaseAndExtent(n, o ? i : end, n, end);
+    return;
+  }
+  throw new Error(`no "${w}"`);
+}, [words, over] as const).then(() => p.waitForTimeout(30)); // the editor hears of a selection a moment later
+const pasteInto = (p: Page, data: Record<string, string>, root = TEXT) => p.$eval(root, (t, d) => {
+  const data = new DataTransfer();
+  for (const [k, v] of Object.entries(d)) data.setData(k, v);
+  t.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+}, data);
+
+test('visual: shows the text as it will look, and an edit changes the markdown of its block alone', async () => {
+  const { page: p, check } = await open('visual.html');
+  await p.waitForSelector(`${TEXT} h1`);
+  expect(await p.textContent(`${TEXT} h1`)).toBe('Fish & chips');
+  expect(await p.$$eval(`${TEXT} li`, (l) => l.map((e) => e.textContent))).toEqual(['London', 'Lancashire']);
+  expect(await p.textContent(`${TEXT} pre[data-rt-markdown]`)).toContain('| Mossley | 1863 |');
+  expect(await p.$eval(TEXT, (e) => [e.getAttribute('role'), e.getAttribute('aria-label')])).toEqual(['textbox', 'Post']);
+  expect(await draft(p)).toBe(POST); // showing it wrote nothing
+  await put(p, 'chips', false, `${TEXT} h1`);
+  await p.keyboard.type('!');
+  expect(await draft(p)).toBe(POST.replace('# Fish & chips', '# Fish & chips!'));
+  await p.keyboard.press(`${MOD}+z`);
+  expect(await draft(p)).toBe(POST);
+  // in the table's markdown
+  await put(p, '1863');
+  await p.keyboard.type('?');
+  expect(await draft(p)).toBe(POST.replace('1863', '1863?'));
+  await check();
+});
+
+test('visual: the buttons and keys, pressed as the text is where the cursor is', async () => {
+  const { page: p, check } = await open('visual.html');
+  await p.waitForSelector(`${TEXT} h1`);
+  const pressed = (c: string) => p.getAttribute(`#post [data-rt-command=${c}]`, 'aria-pressed');
+  await put(p, 'short');
+  expect(await pressed('italic')).toBe('true');
+  expect(await pressed('bold')).toBe('false');
+  await put(p, 'history', true);
+  await p.click('#post [data-rt-command=bold]');
+  expect(await draft(p)).toContain('A *short* **history** of [fish](https://example.com/fish)\nand **chips**.');
+  expect(await pressed('bold')).toBe('true');
+  await put(p, 'London');
+  expect(await pressed('bulletList')).toBe('true');
+  await p.click('#post [data-rt-command=orderedList]');
+  expect(await draft(p)).toContain('\n1. London\n2. Lancashire\n');
+  await p.click('#post [data-rt-command=taskList]');
+  expect(await draft(p)).toContain('* [ ] London\n* [ ] Lancashire\n');
+  await p.click(`${TEXT} li:nth-child(2) input`);
+  expect(await draft(p)).toContain('* [ ] London\n* [x] Lancashire\n');
+  await put(p, 'Lancashire');
+  await p.keyboard.press('Enter');
+  await p.keyboard.type('York');
+  await p.keyboard.press('Tab');
+  expect(await draft(p)).toContain('* [ ] London\n* [x] Lancashire\n  * [ ] York\n');
+  await put(p, 'Fish');
+  expect(await p.$eval('#post select', (s) => (s as HTMLSelectElement).value)).toBe('1');
+  await p.selectOption('#post select', '2');
+  expect(await draft(p)).toMatch(/^## Fish & chips\n/);
+  await p.selectOption('#post select', 'p');
+  expect(await draft(p)).toMatch(/^Fish & chips\n\nA /);
+  await p.click('#post [data-rt-command=quote]');
+  expect(await draft(p)).toMatch(/^> Fish & chips\n\nA /);
+  await p.click('#post [data-rt-command=divider]');
+  expect(await draft(p)).toMatch(/^> Fish & chips\n>\n> ___\n/);
+  await check();
+});
+
+test('visual: typing makes lists, headings and links; Enter ends them', async () => {
+  const { page: p, check } = await open('visual.html');
+  await p.waitForSelector(`${TEXT} h1`);
+  await p.click(TEXT);
+  await p.keyboard.press(`${MOD}+a`);
+  await p.keyboard.press('Delete');
+  expect(await draft(p)).toBe('');
+  expect(await p.$eval('#post .text', (e) => getComputedStyle(e, '::before').content)).toBe('"Write something"');
+  await p.keyboard.type('## Shops\nOpen at www.example.com now, 5 * 3 _ *really*\n- one\ntwo\n\n1. first\n\n\n> said\n\n```code\n- x\n\n\nend');
+  expect(await draft(p)).toBe('## Shops\n\nOpen at www.example.com now, 5 * 3 _ \\*really\\*\n\n- one\n- two\n\n1. first\n\n> said\n\n```\ncode\n- x\n```\n\nend\n'); // the line end the text had
+  expect(await p.$eval(`${TEXT} a`, (a) => (a as HTMLElement).dataset.href)).toBe('http://www.example.com');
+  await check();
+});
+
+test('visual: links, from the panel, over selected words, and taken away', async () => {
+  const { page: p, check } = await open('visual.html');
+  await p.waitForSelector(`${TEXT} h1`);
+  await put(p, 'short', true);
+  await p.keyboard.press(`${MOD}+k`);
+  await p.waitForFunction(() => document.activeElement?.getAttribute('data-rt-link') === 'address');
+  await p.keyboard.type('nonsense');
+  await p.keyboard.press('Enter');
+  await p.waitForSelector('#post [role=alert]');
+  await p.fill('#post [data-rt-link=address]', 'example.com/short');
+  await p.keyboard.press('Enter');
+  expect(await draft(p)).toContain('A [*short*](https://example.com/short) history');
+  await put(p, 'fish');
+  await p.click('#post [data-rt-command=link]');
+  expect(await p.inputValue('#post [data-rt-link=address]')).toBe('https://example.com/fish');
+  await p.click('#post [data-rt-link=remove]');
+  expect(await draft(p)).toContain('history of fish\n');
+  await put(p, 'history', true);
+  await pasteInto(p, { 'text/plain': 'https://example.com/h' });
+  expect(await draft(p)).toContain('[history](https://example.com/h) of fish\n');
+  await check();
+});
+
+test('visual: a paste keeps the formats the text can have', async () => {
+  const { page: p, check } = await open('visual.html');
+  await p.waitForSelector(`${TEXT} h1`);
+  const html = '<b style="font-weight:normal"><h2>Pasted</h2><p>a <span style="font-weight:700">bold</span> <a href="https://x.y">link</a> <a href="javascript:alert(1)">no</a><img src="data:image/png;base64,AA"></p><ul><li><p>one</p></li></ul></b>';
+  await put(p, '1863'); // in markdown: its text alone
+  await put(p, 'Lancashire');
+  await p.keyboard.press('Enter');
+  await p.keyboard.press('Enter');
+  await pasteInto(p, { 'text/html': html, 'text/plain': 'x' });
+  expect(await draft(p)).toContain('* Lancashire\n\n## Pasted\n\na **bold** [link](https://x.y) no\n\n');
+  await pasteInto(p, { 'text/html': html, 'text/plain': 'x' }, '#few .ProseMirror');
+  expect(await p.$$('#few .ProseMirror :is(h2, ul, img)')).toHaveLength(0);
+  expect(await p.textContent('#few .ProseMirror strong')).toBe('bold');
+  await check();
+});
+
+test('visual: the markdown and back, the choice sent to the page; nothing changes on the way', async () => {
+  const { page: p, check } = await open('visual.html');
+  await p.waitForSelector(`${TEXT} h1`);
+  await p.click('#post [data-rt-mode=markdown]');
+  expect(await value(p, '#post textarea')).toBe(POST);
+  expect(await p.isVisible(TEXT)).toBe(false);
+  expect(await p.textContent('#mode')).toBe('markdown');
+  await p.waitForSelector('#post .preview h1');
+  await p.fill('#post textarea', POST.replace('London', 'Leeds'));
+  await p.click('#post [data-rt-mode=visual]');
+  expect(await p.textContent('#mode')).toBe('visual');
+  expect(await p.$$eval(`${TEXT} li`, (l) => l.map((e) => e.textContent))).toEqual(['Leeds', 'Lancashire']);
+  expect(await draft(p)).toBe(POST.replace('London', 'Leeds'));
+  await check();
+});
+
+test('visual: a value from the page replaces the blocks that differ, the cursor and the typing elsewhere kept', async () => {
+  const { page: p, check } = await open('visual.html');
+  await p.waitForSelector(`${TEXT} h1`);
+  await put(p, 'London');
+  await p.keyboard.type('!');
+  await p.$eval('#outside', (b) => (b as HTMLElement).click());
+  await p.waitForSelector(`${TEXT} a[data-href="entry:1~potatoes"]`);
+  await p.keyboard.type('?');
+  expect(await draft(p)).toBe(POST.replace('London', 'London!?').replace('[[Potatoes]]', '[Potatoes](entry:1~potatoes)'));
+  // an undo takes back the typing, not what the page set
+  await p.keyboard.press(`${MOD}+z`);
+  expect(await draft(p)).toBe(POST.replace('[[Potatoes]]', '[Potatoes](entry:1~potatoes)'));
+  await check();
+});
+
+test('visual and markdown: insertMarkdown puts a picture or a link in at the cursor', async () => {
+  const { page: p, check } = await open('visual.html');
+  await p.waitForSelector(`${TEXT} h1`);
+  const insert = (markdown: string, block: boolean) => p.evaluate(([m, b]) => {
+    const all = document.querySelectorAll('#post [data-rt-editor], #post');
+    return !all[all.length - 1]!.dispatchEvent(new CustomEvent('rt-insert', { detail: { markdown: m, block: b }, cancelable: true }));
+  }, [markdown, block] as const);
+  await put(p, 'chips', false, `${TEXT} p`);
+  expect(await insert('[Page](entry:2)', false)).toBe(true);
+  expect(await draft(p)).toContain('and **chips**[Page](entry:2).\n\n* London');
+  await put(p, 'Fish');
+  expect(await insert('![A fish](/fish.png)', true)).toBe(true);
+  expect(await draft(p)).toMatch(/^# Fish\n\n!\[A fish\]\(\/fish\.png\)\n\n# {1,2}& chips\n\nA /);
+  await p.click('#post [data-rt-mode=markdown]');
+  await p.$eval('#post textarea', (t) => (t as HTMLTextAreaElement).setSelectionRange(6, 6));
+  expect(await insert('![B](/b.png)', true)).toBe(true);
+  expect(await draft(p)).toMatch(/^# Fish\n\n!\[B\]\(\/b\.png\)\n\n!\[A fish/);
+  p.once('response', () => {});
+  await p.close().catch(() => {}); // /fish.png is not there: its 404 is a console error
+  void check;
+});
+
+test('visual: a required field with few formats, places to link to and a limit', async () => {
+  const { page: p, check } = await open('visual.html');
+  const FEW = '#few .ProseMirror';
+  await p.waitForSelector(FEW);
+  expect(await p.$('#few [data-rt-mode]')).toBeNull();
+  await p.click('#send'); // empty: the form's own check, and the focus goes to the text
+  expect(await p.textContent('#sent')).toBe('');
+  expect(await p.evaluate(() => document.activeElement?.className)).toContain('ProseMirror');
+  await p.keyboard.type('# no - ');
+  await p.click('#few [data-rt-command=link]');
+  await p.selectOption('#few [data-rt-link=to]', 'page:about');
+  await p.click('#few [data-rt-link=set]');
+  expect(await p.textContent('#few [role=status]')).toMatch(/Too long by \d+ characters/);
+  await p.waitForFunction(() => document.querySelector('#few .ProseMirror')?.getAttribute('aria-invalid') === 'true');
+  await p.click('#send');
+  await p.waitForFunction(() => document.querySelector('#sent')?.textContent === '\\# no - [About us](page:about)');
+  expect(await p.textContent(FEW)).toBe(''); // the page set its state, and the text followed
+  await check();
+});
+
+test('a page with <rt-editor> alone does not load the visual editor', async () => {
+  const scripts = async (path: string) => {
+    const p = await browser.newPage();
+    const got: Promise<string>[] = [];
+    p.on('response', (r) => { if (r.url().endsWith('.js')) got.push(r.text()); });
+    await p.goto(base + path);
+    await p.waitForLoadState('networkidle');
+    const all = (await Promise.all(got)).join('');
+    await p.close();
+    return all;
+  };
+  const [editor, visual] = [await scripts(''), await scripts('visual.html')];
+  expect(visual).toContain('ProseMirror');
+  expect(editor).not.toContain('ProseMirror');
+  expect(editor.length).toBeLessThan(visual.length / 2);
 });
