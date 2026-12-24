@@ -188,6 +188,38 @@ test('split: the preview is live beside the source, with the app\'s fill for lin
   await check();
 });
 
+test('split: a long text scrolls in its pane, and the preview follows it', async () => {
+  const { page: p, check } = await open('split.html');
+  await p.setViewportSize({ width: 1100, height: 700 });
+  const size = () => p.evaluate(() => {
+    const [t, v] = [document.querySelector('textarea')!, document.querySelector('.preview')!];
+    const [a, b] = [t.getBoundingClientRect(), v.getBoundingClientRect()];
+    return { height: a.height, same: Math.abs(a.height - b.height) < 1, beside: b.left >= a.right - 1, scrolls: v.scrollHeight > v.clientHeight, at: v.scrollTop / (v.scrollHeight - v.clientHeight || 1) };
+  });
+  const empty = await size();
+  await p.focus('textarea');
+  await p.fill('textarea', Array.from({ length: 60 }, (_, i) => `## Part ${i}\n\nText.`).join('\n\n'));
+  await p.waitForFunction(() => document.querySelectorAll('.preview h2').length === 60);
+  const long = await size();
+  expect(long).toMatchObject({ same: true, beside: true, scrolls: true });
+  expect(long.height).toBeGreaterThan(empty.height);
+  expect(long.height).toBeLessThanOrEqual(0.75 * 700 + 1);
+  for (const [top, at] of [[0, 0], [1e6, 1]] as const) {
+    await p.$eval('textarea', (t, y) => { t.scrollTop = y; }, top);
+    await p.waitForFunction((n) => { const v = document.querySelector('.preview')!; return Math.abs(v.scrollTop / (v.scrollHeight - v.clientHeight) - n) < 0.01; }, at);
+  }
+  // typing at the end keeps the end in sight
+  await p.$eval('textarea', (t) => t.setSelectionRange(t.value.length, t.value.length));
+  await p.keyboard.type('\n\n## The end\n\nLast words.');
+  await p.waitForFunction(() => { const v = document.querySelector('.preview')!; return v.textContent!.includes('Last words.') && v.scrollHeight - v.clientHeight - v.scrollTop < 2; });
+  // narrow: stacked, both in sight
+  await p.setViewportSize({ width: 390, height: 700 });
+  const narrow = await size();
+  expect(narrow.beside).toBe(false);
+  expect(narrow.height).toBeLessThanOrEqual(351);
+  await check();
+});
+
 test('a form: its own toolbar, the comment policy in the preview, the value reset by the page', async () => {
   const { page: p, check } = await open('comment.html');
   expect(await p.$$eval('[role=toolbar] button', (bs) => bs.map((b) => b.getAttribute('aria-label')))).toEqual(['Bold', 'Link']);
