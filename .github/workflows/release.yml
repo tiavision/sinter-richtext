@@ -44,8 +44,8 @@ jobs:
           if ! printf '%s' "$VERSION" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$'; then
             echo "::error::'$VERSION' is not a version such as 0.2.0 or 0.2.0-rc.1"; exit 1
           fi
-          if npm view "@tiaforge-ui/sinter-richtext@$VERSION" version 2>/dev/null | grep -q .; then
-            echo "::error::@tiaforge-ui/sinter-richtext@$VERSION is on npm already"; exit 1
+          if npm view "@tiavision/sinter-richtext@$VERSION" version 2>/dev/null | grep -q .; then
+            echo "::error::@tiavision/sinter-richtext@$VERSION is on npm already"; exit 1
           fi
 
   ci:

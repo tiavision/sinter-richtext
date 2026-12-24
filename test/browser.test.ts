@@ -21,7 +21,7 @@ let browser: Browser;
 beforeAll(async () => {
   await build({
     root: a.root, logLevel: 'silent',
-    plugins: [sinter({ libraries: ['@tiaforge-ui/sinter-markdown', '@tiaforge-ui/sinter-richtext'] })],
+    plugins: [sinter({ libraries: ['@tiaforge-ui/sinter-markdown', '@tiavision/sinter-richtext'] })],
     build: { outDir: dist, emptyOutDir: true },
   });
   server = createServer((req, res) => {

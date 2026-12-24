@@ -20,7 +20,8 @@ export function app(head = '', files: Record<string, string> = {}): { root: stri
     writeFileSync(join(root, f), s);
   }
   mkdirSync(join(root, 'node_modules/@tiaforge-ui'), { recursive: true });
-  symlinkSync(PKG, join(root, 'node_modules/@tiaforge-ui/sinter-richtext'), 'dir');
+  mkdirSync(join(root, 'node_modules/@tiavision'), { recursive: true });
+  symlinkSync(PKG, join(root, 'node_modules/@tiavision/sinter-richtext'), 'dir');
   for (const n of ['sinter', 'sinter-markdown']) symlinkSync(linked(n), join(root, 'node_modules/@tiaforge-ui', n), 'dir');
   return { root, remove: () => rmSync(root, { recursive: true, force: true }) };
 }
