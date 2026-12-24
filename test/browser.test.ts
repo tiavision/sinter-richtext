@@ -447,6 +447,19 @@ test('visual: a required field with few formats, places to link to and a limit',
   await check();
 });
 
+test('visual: only the headings a text may have', async () => {
+  const { page: p, check } = await open('visual.html');
+  const LEVELS = '#levels .ProseMirror';
+  await p.click(LEVELS);
+  expect(await p.$$eval('#levels [data-rt-command=style] option', (all) => all.map((o) => (o as HTMLOptionElement).value))).toEqual(['p', '2', '3', 'code']);
+  await p.keyboard.type('# One');
+  expect(await p.inputValue('#levels [data-rt-command=style]')).toBe('2');
+  await p.keyboard.press('Enter');
+  await pasteInto(p, { 'text/html': '<h1>Two</h1><h6>Three</h6>', 'text/plain': 'x' }, LEVELS);
+  await p.waitForFunction(() => document.querySelector('#levels output')?.textContent === '## One\n\n## Two\n\n### Three');
+  await check();
+});
+
 test('a page with <rt-editor> alone does not load the visual editor', async () => {
   const scripts = async (path: string) => {
     const p = await browser.newPage();

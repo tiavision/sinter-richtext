@@ -15,6 +15,10 @@
     <output id="mode" data-sn-text="mode"></output>
     <button id="outside" type="button" data-sn-on-click="draft = draft.replace('[[Potatoes]]', '[Potatoes](entry:1~potatoes)')">Save</button>
   </main>
+  <section id="levels" data-sn-state="{ text: '' }">
+    <rt-visual data-sn-model="text" data-sn-with="{ label: 'Levels', levels: [2, 3] }"></rt-visual>
+    <output data-sn-text="text"></output>
+  </section>
   <form id="few" data-sn-state="{ note: '', sent: '' }" data-sn-on-submit="$event.preventDefault(); sent = note; note = ''">
     <small id="note-help">Up to 20 characters.</small>
     <rt-visual data-sn-model="note" data-sn-with="{ label: 'Note', fixed: true, allow: ['bold', 'link'], complete: true, links: [{ value: 'page:about', label: 'Pages › About us' }], required: true, maxlength: 20, describedby: 'note-help', invalid: note.length > 20 }">
