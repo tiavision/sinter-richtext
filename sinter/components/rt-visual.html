@@ -125,7 +125,7 @@
   }
   .tools, .group { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
   .tools { gap: 2px 10px; }
-  .bar button, .bar select, .switch, .link button {
+  .bar button, .switch, .link button {
     font: inherit;
     font-size: 0.875em;
     color: inherit;
@@ -137,15 +137,15 @@
     min-height: 2em;
     cursor: pointer;
   }
-  .bar select { width: auto; border-color: var(--rt-line); }
-  option { color: CanvasText; background: Canvas; }
+  /* its look is the app's, or the browser's */
+  .bar select { font: inherit; font-size: 0.875em; width: auto; min-height: 2em; }
   .bar button:hover, .switch:hover, .link button:hover { background: var(--rt-soft); border-color: var(--rt-line); }
   .bar button[aria-pressed='true'] { background: color-mix(in srgb, currentColor 14%, transparent); border-color: var(--rt-line); }
   button:focus-visible, .bar select:focus-visible { outline: 2px solid Highlight; outline-offset: 1px; }
-  .b { font-weight: 700; }
-  .i { font-style: italic; }
-  .s { text-decoration: line-through; }
-  .mono { font-family: ui-monospace, monospace; }
+  .bar .b { font-weight: 700; }
+  .bar .i { font-style: italic; }
+  .bar .s { text-decoration: line-through; }
+  .bar .mono { font-family: ui-monospace, monospace; }
   .source { display: grid; gap: 4px; }
   .source > .switch { justify-self: end; border-color: var(--rt-line); }
   .link { display: grid; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--rt-line); background: var(--rt-soft); }

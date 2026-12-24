@@ -36,8 +36,21 @@ export * as md from '@tiaforge-ui/sinter-markdown';
 
 The editors need no helpers of their own. For `<rt-editor>` alone `sinter-markdown` is an optional peer: the preview is
 a slot, so any display can fill it. `<rt-visual>` reads the text with sinter-markdown's parser and needs the version
-that gives each block's lines (the first after 0.25.0). A page that uses only `<rt-editor>` loads nothing of the
-visual one.
+that gives each block's lines (the first after 0.25.0).
+
+A page that uses only `<rt-editor>` needs nothing of the visual one. But in an app where several pages use `<rt-visual>`,
+sinter's build puts it in the `vendor` chunk that every page loads. A chunk of its own keeps it from the others:
+
+```js
+// vite.config.js, in `plugins` after sinter()
+{
+  name: 'editor-chunk',
+  config: () => ({ build: { rollupOptions: { output: { codeSplitting: { groups: [{
+    name: 'editor', priority: 5, includeDependenciesRecursively: false,
+    test: /[\\/]node_modules[\\/](?:prosemirror-|orderedmap|w3c-keyname|rope-sequence|@tiaforge-ui[\\/]sinter-(?:markdown|richtext[\\/]sinter[\\/](?:components|visual)))/,
+  }] } } } } }),
+}
+```
 
 ## `<rt-visual>`
 
