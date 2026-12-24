@@ -1,0 +1,121 @@
+# A release, run from GitHub's UI: Actions → Release → Run workflow on main, with a version such as 0.2.0
+# (0.2.0-rc.1 is a pre-release: npm's `next` tag, a GitHub pre-release).
+#
+# CI, then: the version into package.json and its lockfile, a commit "Release v<version>" on
+# main and the tag v<version> (pushed together), the package on npm with provenance, and the GitHub release.
+#
+# A run whose publish failed after it pushed the commit and the tag is run again with the same version: it publishes
+# that tag (and makes the GitHub release) without tagging anew.
+#
+# npm through trusted publishing (OIDC): no token in GitHub. npm sets that up only for a package that exists, so the
+# first version is published by hand (README, "Releasing"), then on npmjs.com: the package's Settings → Trusted
+# publishing → GitHub Actions, organization tiavision, repository sinter-richtext, workflow release.yml, environment
+# release (the GitHub environment the publishing job runs in; protection rules on it, such as a required reviewer,
+# apply to every release).
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version without the v, e.g. 0.2.0 or 0.2.0-rc.1'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: check the version
+    runs-on: ubuntu-latest
+    steps:
+      - name: on main, a new semver version
+        env:
+          VERSION: ${{ inputs.version }}
+          REF: ${{ github.ref }}
+        run: |
+          if [ "$REF" != "refs/heads/main" ]; then echo "::error::Run the release on main, not $REF"; exit 1; fi
+          if ! printf '%s' "$VERSION" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$'; then
+            echo "::error::'$VERSION' is not a version such as 0.2.0 or 0.2.0-rc.1"; exit 1
+          fi
+          if npm view "@tiaforge-ui/sinter-richtext@$VERSION" version 2>/dev/null | grep -q .; then
+            echo "::error::@tiaforge-ui/sinter-richtext@$VERSION is on npm already"; exit 1
+          fi
+
+  ci:
+    needs: check
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    needs: ci
+    runs-on: ubuntu-latest
+    # npm's trusted publisher names this environment: a run outside it is no publisher npm knows ("package not found")
+    environment: release
+    permissions:
+      contents: write # the release commit, the tag, the GitHub release
+      id-token: write # npm's trusted publishing and the provenance statement
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      # No registry-url: with one, setup-node writes an .npmrc that sends a placeholder token (NODE_AUTH_TOKEN), and
+      # npm answers the publish with a 404 instead of using trusted publishing (OIDC).
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: npm with trusted publishing (11.5.1 or later)
+        run: |
+          npm install -g npm@^11.5.1
+          npm --version
+      # A version already committed and tagged (an earlier run whose publish failed): publish that, do not tag again.
+      - name: a new version, or the one an earlier run tagged
+        id: tag
+        run: |
+          git fetch --tags --quiet
+          if git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; then
+            if [ "$(git show "v$VERSION:package.json" | node -p 'JSON.parse(require("fs").readFileSync(0)).version')" != "$VERSION" ]; then
+              echo "::error::The tag v$VERSION exists, without that version in its package.json"; exit 1
+            fi
+            if ! git merge-base --is-ancestor "v$VERSION" origin/main; then
+              echo "::error::The tag v$VERSION is not on main"; exit 1
+            fi
+            echo "Publishing v$VERSION, which an earlier run tagged"
+            git checkout --quiet "v$VERSION"
+            echo "resume=true" >> "$GITHUB_OUTPUT"
+          fi
+      - run: npm ci
+      - name: the version, committed and tagged
+        if: steps.tag.outputs.resume != 'true'
+        run: |
+          npm version "$VERSION" --no-git-tag-version --allow-same-version
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -am "Release v$VERSION"
+          git tag -a "v$VERSION" -m "v$VERSION"
+      - name: the package's contents
+        run: npm pack --dry-run
+      # main and the tag in one push: both or neither (main moved meanwhile: nothing is pushed, nothing published)
+      - if: steps.tag.outputs.resume != 'true'
+        run: git push --atomic origin HEAD:main "v$VERSION"
+      # verbose: when trusted publishing fails, npm says why (the token exchange) only at this level
+      - name: npm
+        run: |
+          case "$VERSION" in
+            *-*) npm publish --access public --provenance --tag next --loglevel verbose ;;
+            *) npm publish --access public --provenance --loglevel verbose ;;
+          esac
+      - name: the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pre=''
+          case "$VERSION" in *-*) pre='--prerelease' ;; esac
+          gh release view "v$VERSION" >/dev/null 2>&1 || gh release create "v$VERSION" --verify-tag --generate-notes --title "v$VERSION" $pre

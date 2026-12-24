@@ -4,6 +4,14 @@
   "description": "A markdown editor for sinter: the source in a textarea, a toolbar and keys that edit it, and a preview drawn by sinter-markdown's components.",
   "license": "MIT",
   "author": "Tia Heinrich",
+  "homepage": "https://github.com/tiavision/sinter-richtext#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tiavision/sinter-richtext.git"
+  },
+  "bugs": {
+    "url": "https://github.com/tiavision/sinter-richtext/issues"
+  },
   "keywords": [
     "sinter",
     "markdown",
@@ -21,7 +29,8 @@
   "files": [
     "sinter",
     "!sinter/sinter.components.d.ts",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "scripts": {
     "check": "sinter check",
@@ -29,12 +38,12 @@
     "test": "vitest run"
   },
   "peerDependencies": {
-    "@tiaforge-ui/sinter": ">=0.20.0 <1",
-    "@tiaforge-ui/sinter-markdown": ">=0.20.0 <1"
+    "@tiaforge-ui/sinter": ">=0.24.0 <1",
+    "@tiaforge-ui/sinter-markdown": ">=0.24.0 <1"
   },
   "devDependencies": {
-    "@tiaforge-ui/sinter": "file:../sinter",
-    "@tiaforge-ui/sinter-markdown": "file:../sinter/packages/sinter-markdown",
+    "@tiaforge-ui/sinter": "0.24.0",
+    "@tiaforge-ui/sinter-markdown": "0.24.0",
     "@types/node": "^26.6.6",
     "playwright": "1.63.0",
     "rolldown": "1.2.16",

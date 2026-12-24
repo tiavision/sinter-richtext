@@ -1,5 +1,5 @@
 // A throwaway app that uses the package as an app does: installed in node_modules (links to this folder
-// and to the sinter and sinter-markdown beside it), named in `sinter({ libraries })`, its pages the
+// and to the sinter and sinter-markdown it has installed), named in `sinter({ libraries })`, its pages the
 // fixture pages, its helpers and types modules theirs.
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

@@ -1,0 +1,26 @@
+# The tests on every push and pull request: sinter check over the fixtures, the types, the commands and the
+# browser tests in Chromium (test/browser.test.ts).
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_call: # by release.yml, before a version is published
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npx sinter check
+      - run: npm run typecheck
+      - run: npm test
