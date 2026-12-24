@@ -30,5 +30,11 @@
     <button id="send">Send</button>
     <pre id="sent" data-sn-text="sent"></pre>
   </form>
+  <!-- Every word of both editors is the page's; and one that gives a single word keeps the others in English -->
+  <section id="words" lang="de" data-sn-state="{ draft: '- [ ] Fisch\n\n| Ort |\n|---|\n| Kiel |\n', source: '' }">
+    <rt-visual id="visual" data-sn-model="draft" data-sn-with="{ label: 'Text', text: words.editor('de'), layout: 'split', maxlength: 40, links: [{ value: 'page:1', label: 'Seite' }] }"></rt-visual>
+    <rt-editor id="source" data-sn-model="source" data-sn-with="{ label: 'Kommentar', text: words.editor('de') }"></rt-editor>
+    <rt-visual id="one" data-sn-model="source" data-sn-with="{ label: 'One', text: { bold: 'Strong' } }"></rt-visual>
+  </section>
 </body>
 </html>

@@ -45,7 +45,7 @@ export class RtVisual extends RtVisualComponent {
           ...(required ? { 'aria-required': 'true' } : {}), ...(disabled ? { 'aria-disabled': 'true' } : {}),
         };
       },
-      nodeViews: { list_item: (node, view, pos) => new Item(node, view, pos as () => number | undefined) },
+      nodeViews: { list_item: (node, view, pos) => new Item(node, view, pos as () => number | undefined, this.props.text?.done ?? 'Done') },
       dispatchTransaction: (tr) => {
         this.#view.updateState(this.#view.state.apply(tr));
         if (tr.docChanged && !tr.getMeta('value')) this.#send();
@@ -56,6 +56,7 @@ export class RtVisual extends RtVisualComponent {
     });
     this.#follow();
     this.#count();
+    this.#name();
 
     this.root.addEventListener('mousedown', (e) => {
       // a button leaves the selection in the text
@@ -104,6 +105,16 @@ export class RtVisual extends RtVisualComponent {
     // the label, whether it can be edited
     this.#view.setProps({});
     this.#count();
+    this.#name();
+  }
+
+  /** The words the script writes: the boxes of tasks, and the heading of a block shown as its markdown. */
+  #name() {
+    const { text } = this.props;
+    for (const box of this.refs.host.querySelectorAll('.box')) box.setAttribute('aria-label', text?.done ?? 'Done');
+    // set here, as a strict CSP refuses a style attribute
+    if (text?.markdown) this.refs.host.style.setProperty('--rt-markdown', JSON.stringify(text.markdown));
+    else this.refs.host.style.removeProperty('--rt-markdown');
   }
 
   disconnected() {
@@ -298,7 +309,7 @@ class Item implements NodeView {
   #node: Node;
   #box: HTMLInputElement | null = null;
 
-  constructor(node: Node, view: EditorView, pos: () => number | undefined) {
+  constructor(node: Node, view: EditorView, pos: () => number | undefined, done: string) {
     this.#node = node;
     this.dom = document.createElement('li');
     this.contentDOM = this.dom;
@@ -309,7 +320,7 @@ class Item implements NodeView {
     box.className = 'box';
     box.contentEditable = 'false';
     box.checked = node.attrs.checked as boolean;
-    box.setAttribute('aria-label', 'Done');
+    box.setAttribute('aria-label', done);
     box.addEventListener('mousedown', (e) => e.preventDefault());
     box.addEventListener('change', (e) => {
       e.stopPropagation();

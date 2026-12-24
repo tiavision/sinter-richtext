@@ -66,6 +66,7 @@ sinter's build puts it in the `vendor` chunk that every page loads. A chunk of i
 | `complete` | Links lead to complete addresses only (`https:`, `mailto:`, `tel:`; `example.com` becomes `https://example.com`) or to one of `links`. |
 | `layout`, `rows` | `<rt-editor>`'s, for the markdown. |
 | `placeholder`, `required`, `disabled`, `maxlength`, `describedby`, `invalid` | As `<rt-editor>`'s. `maxlength` counts the markdown; past it a message says by how much, and nothing is cut. |
+| `text` | The words, for another language ([below](#another-language)). |
 | slot `preview` | `<rt-editor>`'s, for the markdown. |
 | slot `toolbar` | Replaces the buttons. An element with `data-rt-command="…"` runs that command and gets `aria-pressed`. A `<select data-rt-command="style">` with the values `p`, `1` to `6` and `code` says what the line is, and changes it. |
 
@@ -99,6 +100,30 @@ insertMarkdown(field, '![A boat](/media/boat.jpg)', { block: true }); // field: 
 
 It returns `false` when there is no editor in `field`.
 
+### Another language
+
+The names of the buttons, the link's fields and every other word of the editors are English. `text` replaces them, in
+both editors (`<rt-visual>` hands them on to the markdown's). It takes any part of the type `RtText`, which lists them all;
+what it leaves out stays English:
+
+```ts
+// src/words.ts, exported from src/sinter.helpers.ts: export * as words from './words';
+import type { RtText } from '@tiavision/sinter-richtext';
+const GERMAN: Partial<RtText> = {
+  bold: 'Fett', link: 'Verweis', ctrl: 'Strg',               // names and tooltips: "Fett (Strg+B)"
+  address: 'Adresse', setLink: 'Verweis setzen',
+  headingOf: (level) => `Überschrift ${level}`,
+};
+export const editor = (locale: string): Partial<RtText> => (locale === 'de' ? GERMAN : {});
+```
+
+```html
+<rt-visual data-sn-model="draft" data-sn-with="{ label: 'Text', text: words.editor($locale) }"></rt-visual>
+```
+
+Export a function, as here, or write the words in the page. With an exported constant (`text: words.GERMAN`) sinter up to 0.26
+draws the English ones.
+
 ## `<rt-editor>`
 
 ```html
@@ -116,6 +141,7 @@ It returns `false` when there is no editor in `field`.
 | `layout` | `'tabs'` (the default): Write and Preview in one place. `'split'`: side by side, stacked when narrow, the preview live. The source grows with its text from `rows` lines up to most of the window's height; the preview scrolls in its own pane and follows the source. |
 | `placeholder`, `rows` (default 8), `required`, `disabled`, `maxlength` | The textarea's own attributes. |
 | `describedby`, `invalid` | The textarea's `aria-describedby` (the ids of the page's help and error text, space-separated) and `aria-invalid`, for a form field whose help and errors the page draws itself. |
+| `text` | The words, for another language ([below](#another-language)). |
 | slot `preview` | What Preview shows. It is rendered only while it is shown, so with tabs the markdown is parsed when Preview opens, not on every keystroke. |
 | slot `toolbar` | Replaces the buttons. Any element in it with `data-rt-command="…"` runs that command (below), with the same focus handling and undo as the built-in buttons. |
 

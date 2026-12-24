@@ -460,6 +460,55 @@ test('visual: only the headings a text may have', async () => {
   await check();
 });
 
+test('text: every word of both editors is the one the page gives', async () => {
+  const { page: p, check } = await open('visual.html');
+  await p.waitForSelector('#visual .ProseMirror .box');
+  /** what an element says: its text, and the names, tooltips and examples of what is in it */
+  const words = (sel: string) => p.$eval(sel, (root) => {
+    const said = new Set<string>();
+    for (const el of root.querySelectorAll('*')) {
+      if (el.closest('.ProseMirror') && !el.matches('.box, .ProseMirror')) continue;
+      for (const a of ['aria-label', 'title', 'placeholder']) if (el.getAttribute(a)) said.add(el.getAttribute(a)!);
+      for (const n of el.childNodes) if (n.nodeType === 3 && n.nodeValue!.trim() && !el.closest('.ProseMirror')) said.add(n.nodeValue!.trim());
+    }
+    return [...said].sort();
+  });
+  const GLYPHS = ['</>', '1.', 'B', 'I', 'S', '•', '☐', '“'];
+  const BUTTONS = ['Aufgabenliste', 'Aufzählung', 'Durchgestrichen', 'Fett', 'Fett (Strg+B)', 'Kursiv', 'Kursiv (Strg+I)',
+    'Nummerierte Liste', 'Quelltext', 'Quelltext (Strg+E)', 'Verweis', 'Verweis (Strg+K)', 'Zitat'];
+  const sorted = (...all: string[]) => all.sort();
+  const VISUAL = [...GLYPHS, ...BUTTONS, '―', 'Trennlinie', 'Text', 'Text: Formatierung', 'Art des Textes', 'Fließtext', 'Quelltextblock',
+    'Überschrift 1', 'Überschrift 2', 'Überschrift 3', 'Überschrift 4', 'Als "Markdown"', 'Führt zu', 'Eine Adresse', 'Seite',
+    'Adresse', 'beispiel.de oder name@beispiel.de', 'Verweis setzen', 'Abbrechen', 'Erledigt'];
+  expect(await words('#visual')).toEqual(sorted(...VISUAL));
+  expect(await p.$eval('#visual pre', (pre) => getComputedStyle(pre, '::before').content)).toBe('"Als \\"Markdown\\""');
+
+  await p.click('#visual li');
+  await p.click('#visual [data-rt-command=link]');
+  await p.fill('#visual [data-rt-link=address]', 'keine Adresse');
+  await p.click('#visual [data-rt-link=set]');
+  expect(await p.textContent('#visual [role=alert]')).toBe('Das ist keine Adresse.');
+  await p.fill('#visual [data-rt-link=address]', 'https://beispiel.de/ein-langer-weg');
+  await p.click('#visual [data-rt-link=set]');
+  await p.waitForFunction(() => /^\d+ Zeichen zu lang\.$/.test(document.querySelector('#visual [role=status]')?.textContent?.trim() ?? ''));
+  await p.click('#visual .ProseMirror a');
+  await p.click('#visual [data-rt-command=link]');
+  expect(await p.textContent('#visual [data-rt-link=set]')).toBe('Verweis ändern');
+  expect(await p.textContent('#visual [data-rt-link=remove]')).toBe('Verweis entfernen');
+  await p.click('#visual [data-rt-link=cancel]');
+
+  // the markdown's editor has them too
+  await p.click('#visual [data-rt-mode=markdown]');
+  await p.waitForSelector('#visual textarea');
+  expect(await words('#visual .source')).toEqual(sorted(...GLYPHS, ...BUTTONS, 'H', 'Überschrift', 'Formatierung', 'Als Text zeigen', 'Text', 'Text: Vorschau', 'Nichts anzuzeigen.'));
+  expect(await words('#source')).toEqual(sorted(...GLYPHS, ...BUTTONS, 'H', 'Überschrift', 'Formatierung', 'Kommentar', 'Schreiben', 'Vorschau'));
+
+  // one word given: the others stay English
+  expect(await p.getAttribute('#one [data-rt-command=bold]', 'title')).toBe('Strong (Ctrl+B)');
+  expect(await p.getAttribute('#one [data-rt-command=italic]', 'title')).toBe('Italic (Ctrl+I)');
+  await check();
+});
+
 test('a page with <rt-editor> alone does not load the visual editor', async () => {
   const scripts = async (path: string) => {
     const p = await browser.newPage();

@@ -3,4 +3,4 @@
 // The editors themselves are components, <rt-editor> and <rt-visual>: named in `sinter({ libraries })`, nothing to import.
 export * from './commands.js';
 export * from './insert.js';
-export type { RtFormat, RtLink } from './sinter.types.js';
+export type { RtFormat, RtLink, RtText } from './sinter.types.js';

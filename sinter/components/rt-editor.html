@@ -16,36 +16,37 @@
     when its form is submitted).
   - describedby, invalid: the textarea's aria-describedby (the ids of a page's help and error text)
     and aria-invalid, for a form field whose help and errors the page draws itself. A sinter form posts state (data-sn-body), so the field has no name.
+  - text: the words, for another language (RtText; English by default).
   - slot preview: what the Preview shows; rendered only while it is shown.
   - slot toolbar: replaces the buttons; any element with `data-rt-command="bold"` (a CommandName) runs
     that command, so an app's own buttons keep the keys and the undo.
 -->
-<template data-sn-props="{ value: string; label: string; layout?: 'tabs' | 'split'; placeholder?: string; rows?: number; required?: boolean; disabled?: boolean; maxlength?: number; describedby?: string; invalid?: boolean }" data-sn-emits="{ change: string }">
+<template data-sn-props="{ value: string; label: string; layout?: 'tabs' | 'split'; placeholder?: string; rows?: number; required?: boolean; disabled?: boolean; maxlength?: number; describedby?: string; invalid?: boolean; text?: Partial<RtText> }" data-sn-emits="{ change: string }">
   <div class="rt" data-rt-editor data-sn-state="{ tab: 'write' }" data-sn-class="{ split: layout === 'split' }">
     <div class="bar">
       <template data-sn-if="layout !== 'split'">
         <div class="tabs" role="tablist" data-sn-attr="{ 'aria-label': label }">
-          <button type="button" role="tab" data-sn-attr="{ 'aria-selected': tab === 'write' ? 'true' : 'false' }" data-sn-on-click="tab = 'write'">Write</button>
-          <button type="button" role="tab" data-sn-attr="{ 'aria-selected': tab === 'preview' ? 'true' : 'false' }" data-sn-on-click="tab = 'preview'">Preview</button>
+          <button type="button" role="tab" data-sn-attr="{ 'aria-selected': tab === 'write' ? 'true' : 'false' }" data-sn-on-click="tab = 'write'" data-sn-text="text?.write ?? 'Write'"></button>
+          <button type="button" role="tab" data-sn-attr="{ 'aria-selected': tab === 'preview' ? 'true' : 'false' }" data-sn-on-click="tab = 'preview'" data-sn-text="text?.preview ?? 'Preview'"></button>
         </div>
       </template>
-      <div class="tools" role="toolbar" aria-label="Formatting" data-sn-ref="toolbar" data-sn-show="layout === 'split' || tab === 'write'">
+      <div class="tools" role="toolbar" data-sn-attr="{ 'aria-label': text?.formatting ?? 'Formatting' }" data-sn-ref="toolbar" data-sn-show="layout === 'split' || tab === 'write'">
         <slot name="toolbar">
           <span class="group">
-            <button type="button" data-rt-command="heading" aria-label="Heading" title="Heading">H</button>
-            <button type="button" data-rt-command="bold" aria-label="Bold" title="Bold (Ctrl+B)" class="b">B</button>
-            <button type="button" data-rt-command="italic" aria-label="Italic" title="Italic (Ctrl+I)" class="i">I</button>
-            <button type="button" data-rt-command="strikethrough" aria-label="Strikethrough" title="Strikethrough" class="s">S</button>
+            <button type="button" data-rt-command="heading" data-sn-attr="{ 'aria-label': text?.heading ?? 'Heading', title: text?.heading ?? 'Heading' }">H</button>
+            <button type="button" data-rt-command="bold" class="b" data-sn-attr="{ 'aria-label': text?.bold ?? 'Bold', title: (text?.bold ?? 'Bold') + ' (' + (text?.ctrl ?? 'Ctrl') + '+B)' }">B</button>
+            <button type="button" data-rt-command="italic" class="i" data-sn-attr="{ 'aria-label': text?.italic ?? 'Italic', title: (text?.italic ?? 'Italic') + ' (' + (text?.ctrl ?? 'Ctrl') + '+I)' }">I</button>
+            <button type="button" data-rt-command="strikethrough" class="s" data-sn-attr="{ 'aria-label': text?.strikethrough ?? 'Strikethrough', title: text?.strikethrough ?? 'Strikethrough' }">S</button>
           </span>
           <span class="group">
-            <button type="button" data-rt-command="quote" aria-label="Quote" title="Quote">“</button>
-            <button type="button" data-rt-command="code" aria-label="Code" title="Code (Ctrl+E)" class="mono">&lt;/&gt;</button>
-            <button type="button" data-rt-command="link" aria-label="Link" title="Link (Ctrl+K)">Link</button>
+            <button type="button" data-rt-command="quote" data-sn-attr="{ 'aria-label': text?.quote ?? 'Quote', title: text?.quote ?? 'Quote' }">“</button>
+            <button type="button" data-rt-command="code" class="mono" data-sn-attr="{ 'aria-label': text?.code ?? 'Code', title: (text?.code ?? 'Code') + ' (' + (text?.ctrl ?? 'Ctrl') + '+E)' }">&lt;/&gt;</button>
+            <button type="button" data-rt-command="link" data-sn-attr="{ 'aria-label': text?.link ?? 'Link', title: (text?.link ?? 'Link') + ' (' + (text?.ctrl ?? 'Ctrl') + '+K)' }" data-sn-text="text?.link ?? 'Link'"></button>
           </span>
           <span class="group">
-            <button type="button" data-rt-command="bulletList" aria-label="Bulleted list" title="Bulleted list">•</button>
-            <button type="button" data-rt-command="orderedList" aria-label="Numbered list" title="Numbered list" class="mono">1.</button>
-            <button type="button" data-rt-command="taskList" aria-label="Task list" title="Task list">☐</button>
+            <button type="button" data-rt-command="bulletList" data-sn-attr="{ 'aria-label': text?.bulletList ?? 'Bulleted list', title: text?.bulletList ?? 'Bulleted list' }">•</button>
+            <button type="button" data-rt-command="orderedList" class="mono" data-sn-attr="{ 'aria-label': text?.orderedList ?? 'Numbered list', title: text?.orderedList ?? 'Numbered list' }">1.</button>
+            <button type="button" data-rt-command="taskList" data-sn-attr="{ 'aria-label': text?.taskList ?? 'Task list', title: text?.taskList ?? 'Task list' }">☐</button>
           </span>
         </slot>
       </div>
@@ -53,7 +54,7 @@
     <div class="panes">
       <textarea data-sn-ref="input" spellcheck="true" data-sn-show="layout === 'split' || tab === 'write'" data-sn-attr="{ value, placeholder, rows: rows ?? 8, required, disabled, maxlength, 'aria-label': label, 'aria-describedby': describedby, 'aria-invalid': invalid ? 'true' : null }" data-sn-on-input="emit('change', $el.value)"></textarea>
       <template data-sn-if="layout === 'split' || tab === 'preview'">
-        <div class="preview" aria-live="off" data-sn-ref="preview" data-sn-attr="{ tabindex: layout === 'split' ? '0' : null, role: layout === 'split' ? 'region' : null, 'aria-label': layout === 'split' ? label + ': preview' : null }"><slot name="preview"><p class="empty">Nothing to preview.</p></slot></div>
+        <div class="preview" aria-live="off" data-sn-ref="preview" data-sn-attr="{ tabindex: layout === 'split' ? '0' : null, role: layout === 'split' ? 'region' : null, 'aria-label': layout === 'split' ? (text?.previewOf ? text.previewOf(label) : label + ': preview') : null }"><slot name="preview"><p class="empty" data-sn-text="text?.empty ?? 'Nothing to preview.'"></p></slot></div>
       </template>
     </div>
   </div>
