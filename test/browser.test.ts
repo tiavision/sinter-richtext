@@ -405,6 +405,71 @@ test('visual: a value from the page replaces the blocks that differ, the cursor 
   await check();
 });
 
+/** an edited paragraph has its bold in one way of writing it */
+const EDITED = POST.replace('__chips__', '**chips**');
+const press = (p: Page, id: string) => p.$eval(id, (b) => (b as HTMLElement).click());
+
+test('visual: what somebody else writes in the same paragraph leaves the cursor, a new line and a space where they are', async () => {
+  const { page: p, check } = await open('visual.html');
+  await p.waitForSelector(`${TEXT} h1`);
+  await put(p, 'history');
+  await press(p, '#other');
+  await p.waitForSelector(`${TEXT} p:has-text("Here is a")`);
+  await p.keyboard.type('!');
+  expect(await draft(p)).toBe(EDITED.replace('A *short* history', 'Here is a *short* history!'));
+  await p.keyboard.press(`${MOD}+z`);
+  await put(p, 'London');
+  await p.keyboard.press('Enter');
+  await press(p, '#outside');
+  await p.waitForSelector(`${TEXT} a[data-href="entry:1~potatoes"]`);
+  await p.keyboard.type('York');
+  expect(await draft(p)).toContain('* London\n* York\n* Lancashire');
+  await check();
+});
+
+test('markdown: what somebody else writes leaves the cursor, and the text selected', async () => {
+  const { page: p, check } = await open('visual.html');
+  await p.click('#post [data-rt-mode=markdown]');
+  await p.waitForSelector('#post textarea');
+  const source = POST.replace('A *short*', 'Here is a *short*');
+  await select(p, POST.replace('London', '«London»'));
+  await press(p, '#other');
+  await p.waitForFunction(() => document.querySelector<HTMLTextAreaElement>('#post textarea')!.value.includes('Here is'));
+  expect(await selection(p)).toBe(source.replace('London', '«London»'));
+  await p.keyboard.type('York');
+  expect(await draft(p)).toBe(source.replace('London', 'York'));
+  await check();
+});
+
+test('a word being composed is not cut short by somebody else\'s edit, and both are kept', async () => {
+  for (const mode of ['visual', 'markdown']) {
+    const { page: p, check } = await open('visual.html');
+    await p.waitForSelector(`${TEXT} h1`);
+    if (mode === 'visual') await put(p, 'history');
+    else {
+      await p.click('#post [data-rt-mode=markdown]');
+      await p.waitForSelector('#post textarea');
+      await select(p, POST.replace('history', 'history«»'));
+    }
+    const post = mode === 'visual' ? EDITED : POST;
+    const ime = await p.context().newCDPSession(p);
+    await ime.send('Input.imeSetComposition', { text: 'k', selectionStart: 1, selectionEnd: 1 });
+    await press(p, '#other');
+    await p.waitForTimeout(50);
+    await ime.send('Input.imeSetComposition', { text: 'かな', selectionStart: 2, selectionEnd: 2 });
+    await p.waitForTimeout(50);
+    // the page has both already
+    expect(await draft(p), mode).toBe(post.replace('A *short* history', 'Here is a *short* historyかな'));
+    await ime.send('Input.insertText', { text: '仮名' });
+    await p.waitForTimeout(50);
+    await p.keyboard.type('!');
+    expect(await draft(p), mode).toBe(post.replace('A *short* history', 'Here is a *short* history仮名!'));
+    if (mode === 'visual') expect(await p.textContent(`${TEXT} h1 + p`)).toContain('Here is a short history仮名!');
+    else expect(await value(p, '#post textarea')).toBe(await draft(p));
+    await check();
+  }
+});
+
 test('visual and markdown: insertMarkdown puts a picture or a link in at the cursor', async () => {
   const { page: p, check } = await open('visual.html');
   await p.waitForSelector(`${TEXT} h1`);

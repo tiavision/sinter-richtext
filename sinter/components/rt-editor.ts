@@ -5,6 +5,7 @@
 // textarea it was handed as a ref, as a user would.
 import { RtEditorComponent } from './rt-editor.html';
 import type { RtInsert } from '../insert.js';
+import { mergeText, movePosition, textChanges } from '../text.js';
 import { bold, code, commands, diff, indent, insert, italic, link, newline, pasteLink, type Command, type TextState } from '../commands.js';
 
 const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
@@ -14,10 +15,37 @@ const KEYS: Record<string, Command> = { b: bold, i: italic, e: code, k: link };
 
 export class RtEditor extends RtEditorComponent {
   #stop = new AbortController();
+  /** the textarea as the writer last left it: a value from the page moves the cursor to its end */
+  #last: TextState = { text: '', start: 0, end: 0 };
+  #composing = false;
 
   connected() {
     const { input, toolbar } = this.refs;
     const signal = this.#stop.signal;
+    this.#note();
+    document.addEventListener('selectionchange', () => document.activeElement === input && this.#note(), { signal });
+    input.addEventListener('select', () => this.#note(), { signal });
+    // on the window, to be ahead of the markup's listener: that one sends the edit, and the page may answer at once
+    window.addEventListener('input', (e) => e.target === input && this.#note(), { signal, capture: true });
+
+    // a word being composed (an IME, a phone's keyboard) is cut short by a new value: the page's waits until its end
+    input.addEventListener('compositionstart', () => {
+      this.#composing = true;
+      this.state.held = input.value;
+      this.state.holding = true;
+    }, { signal });
+    input.addEventListener('compositionend', () => {
+      this.#composing = false;
+      setTimeout(() => this.#release());
+    }, { signal });
+    input.addEventListener('input', () => {
+      // the markup sends every other edit
+      if (!this.state.holding) return;
+      const before = this.state.held;
+      this.state.held = input.value;
+      // the page's value may have what somebody else wrote meanwhile: this edit goes into it
+      this.emit('change', mergeText(before, input.value, this.props.value).text);
+    }, { signal });
 
     input.addEventListener('keydown', (e) => {
       if (e.isComposing || e.keyCode === 229 || e.defaultPrevented) return; // an IME's Enter is the IME's
@@ -61,8 +89,40 @@ export class RtEditor extends RtEditorComponent {
     }, { signal });
   }
 
+  propsChanged() {
+    this.#keep();
+  }
+
   disconnected() {
     this.#stop.abort();
+  }
+
+  #note() {
+    const { value, selectionStart, selectionEnd } = this.refs.input;
+    this.#last = { text: value, start: selectionStart, end: selectionEnd };
+  }
+
+  /** Puts the cursor back at the words it was in, after the page has changed the text. */
+  #keep() {
+    const { input } = this.refs;
+    const { text, start, end } = this.#last;
+    if (input.value === text) return;
+    const { scrollTop } = input;
+    const changes = textChanges(text, input.value);
+    input.setSelectionRange(movePosition(changes, start), movePosition(changes, end));
+    input.scrollTop = scrollTop;
+    this.#note();
+  }
+
+  /** The word is written: what the page has set meanwhile can come in. */
+  #release() {
+    if (!this.state.holding || this.#composing || this.#stop.signal.aborted) return;
+    const { input } = this.refs;
+    if (input.value !== this.props.value) {
+      input.value = this.props.value;
+      this.#keep();
+    }
+    this.state.holding = false;
   }
 
   /** Scrolls the split preview as far through its content as the source is through its own; a source too

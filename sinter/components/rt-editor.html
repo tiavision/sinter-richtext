@@ -8,6 +8,7 @@
   </rt-editor>
 
   - value / change: data-sn-model binds the source (a `change` per edit: typing, a button, a key).
+    A value the page sets while somebody writes (another person's edit) leaves the cursor at its words.
   - label: the textarea's and the tabs' accessible name.
   - layout: 'tabs' (default), Write and Preview in one place; 'split', side by side (stacked when narrow),
     the preview live. The source grows with the text from `rows` lines up to most of the window's height; the
@@ -22,7 +23,7 @@
     that command, so an app's own buttons keep the keys and the undo.
 -->
 <template data-sn-props="{ value: string; label: string; layout?: 'tabs' | 'split'; placeholder?: string; rows?: number; required?: boolean; disabled?: boolean; maxlength?: number; describedby?: string; invalid?: boolean; text?: Partial<RtText> }" data-sn-emits="{ change: string }">
-  <div class="rt" data-rt-editor data-sn-state="{ tab: 'write' }" data-sn-class="{ split: layout === 'split' }">
+  <div class="rt" data-rt-editor data-sn-state="{ tab: 'write', holding: false, held: '' }" data-sn-class="{ split: layout === 'split' }">
     <div class="bar">
       <template data-sn-if="layout !== 'split'">
         <div class="tabs" role="tablist" data-sn-attr="{ 'aria-label': label }">
@@ -52,7 +53,7 @@
       </div>
     </div>
     <div class="panes">
-      <textarea data-sn-ref="input" spellcheck="true" data-sn-show="layout === 'split' || tab === 'write'" data-sn-attr="{ value, placeholder, rows: rows ?? 8, required, disabled, maxlength, 'aria-label': label, 'aria-describedby': describedby, 'aria-invalid': invalid ? 'true' : null }" data-sn-on-input="emit('change', $el.value)"></textarea>
+      <textarea data-sn-ref="input" spellcheck="true" data-sn-show="layout === 'split' || tab === 'write'" data-sn-attr="{ value: holding ? held : value, placeholder, rows: rows ?? 8, required, disabled, maxlength, 'aria-label': label, 'aria-describedby': describedby, 'aria-invalid': invalid ? 'true' : null }" data-sn-on-input="!holding && emit('change', $el.value)"></textarea>
       <template data-sn-if="layout === 'split' || tab === 'preview'">
         <div class="preview" aria-live="off" data-sn-ref="preview" data-sn-attr="{ tabindex: layout === 'split' ? '0' : null, role: layout === 'split' ? 'region' : null, 'aria-label': layout === 'split' ? (text?.previewOf ? text.previewOf(label) : label + ': preview') : null }"><slot name="preview"><p class="empty" data-sn-text="text?.empty ?? 'Nothing to preview.'"></p></slot></div>
       </template>

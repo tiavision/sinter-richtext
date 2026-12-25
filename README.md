@@ -56,7 +56,7 @@ sinter's build puts it in the `vendor` chunk that every page loads. A chunk of i
 
 | | |
 | --- | --- |
-| `value` / `change` | The markdown, bound with `data-sn-model`. A value set by the page replaces only the blocks that differ, so a cursor elsewhere in the text stays. |
+| `value` / `change` | The markdown, bound with `data-sn-model`. A value set by the page changes only what differs in it, so the cursor stays at its words ([below](#several-writers)). |
 | `label` | The accessible name of the text. Required. |
 | `mode` / `mode` | `'visual'` (the default) or `'markdown'`: what it starts with. The event of the same name says what the writer switched to, for an app that remembers it. |
 | `fixed` | No button for the markdown. |
@@ -100,6 +100,26 @@ insertMarkdown(field, '![A boat](/media/boat.jpg)', { block: true }); // field: 
 
 It returns `false` when there is no editor in `field`.
 
+### Several writers
+
+When somebody else changes the text while it is open, the page sets the new value, and either editor takes it in around
+the writer: the cursor and the selection stay at their words, also in a paragraph the other person edits. In
+`<rt-visual>` an empty line or a space at the end of one that the writer has just made stays, though markdown has
+neither, and an undo takes back only the writer's own edits. (In a textarea the browser forgets what can be undone when
+its text is set.) A word being composed, with an IME or on a phone, is finished first; what the other person wrote is
+in the `change` events meanwhile.
+
+`mergeText` puts two edits of one text together, for a page that has unsaved edits when somebody else saves:
+
+```ts
+import { mergeText } from '@tiavision/sinter-richtext';
+mergeText('one two', 'one 2', 'one two three'); // { text: 'one 2 three', conflict: false }
+```
+
+The arguments are the text both began with, this writer's and the other's. `conflict` is `true` when both changed the
+same words: the text then has the two, the other's first, for a person to look at. `textChanges(a, b)` gives the
+changes that make `b` of `a`, and `movePosition` where a position is after them.
+
 ### Another language
 
 The names of the buttons, the link's fields and every other word of the editors are English. `text` replaces them, in
@@ -136,7 +156,7 @@ draws the English ones.
 
 | | |
 | --- | --- |
-| `value` / `change` | The source. `data-sn-model="draft"` binds it, and every edit sends a `change`: typing, a button, a key, an undo. When the page sets the state (to clear it after sending, say), the textarea follows. |
+| `value` / `change` | The source. `data-sn-model="draft"` binds it, and every edit sends a `change`: typing, a button, a key, an undo. When the page sets the state (to clear it after sending, say), the textarea follows, the cursor at the words it was in. |
 | `label` | The accessible name of the textarea and the tabs. Required: the editor has no visible label of its own. |
 | `layout` | `'tabs'` (the default): Write and Preview in one place. `'split'`: side by side, stacked when narrow, the preview live. The source grows with its text from `rows` lines up to most of the window's height; the preview scrolls in its own pane and follows the source. |
 | `placeholder`, `rows` (default 8), `required`, `disabled`, `maxlength` | The textarea's own attributes. |
@@ -211,9 +231,11 @@ sinter/
     rt-visual.html/.ts   the visual editor: its toolbar and link panel, around a ProseMirror view
   commands.ts            the commands on the markdown source: pure functions of the text and selection
   insert.ts              insertMarkdown, for either editor
+  text.ts                two texts compared, and two edits of one merged: pure functions
   visual/
     schema.ts            what a text can hold, by the formats allowed
     document.ts          a markdown text as a document and back, each block with its source
+    patch.ts             a document made into another by the smallest steps
     read.ts, write.ts    a block from markdown, and to markdown
     commands.ts          the buttons, keys and typing rules
     address.ts           the addresses a link takes
@@ -223,6 +245,7 @@ fixtures/                pages using the editors: tabs, split, a form with its o
 test/
   commands.test.ts       every command, on text written with its selection («»)
   visual.test.ts         reading, writing and saving, also with random texts and random edits
+  shared.test.ts         a text somebody else changes while it is open, and merging, also at random
   check.test.ts          `sinter check` over the fixture pages: no error, no warning
   browser.test.ts        the fixtures built as an app, in Chromium under a strict CSP and Trusted Types
 vendor/                  sinter-markdown ahead of its release, for development (vendor/README.md)

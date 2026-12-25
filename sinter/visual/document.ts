@@ -3,6 +3,8 @@
 // shown as its markdown.
 import { tokenize } from '@tiaforge-ui/sinter-markdown/parser';
 import type { Node, Schema } from 'prosemirror-model';
+import type { Transform } from 'prosemirror-transform';
+import { align, patch } from './patch.js';
 import { readBlocks, shape, Unsupported } from './read.js';
 import { isList, styleOf, writeBlock, type Style } from './write.js';
 
@@ -74,7 +76,8 @@ export class MarkdownText {
   #next = 1;
   #tail = '';
   #crlf = false;
-  #saved: { doc: Node; text: string } | null = null;
+  /** the document last read or written: its markdown, and that of each block ('' for one that markdown cannot say) */
+  #saved: { doc: Node; text: string; blocks: string[] | null } | null = null;
 
   constructor(schema: Schema) {
     this.schema = schema;
@@ -97,7 +100,7 @@ export class MarkdownText {
       after = id;
     }
     const doc = this.schema.nodes.doc!.create(null, nodes.length ? nodes : [this.schema.nodes.paragraph!.create()]);
-    this.#saved = { doc, text: source };
+    this.#saved = { doc, text: source, blocks: pieces.length ? pieces.map((p) => p.text) : [''] };
     return doc;
   }
 
@@ -121,6 +124,10 @@ export class MarkdownText {
   /** The markdown of `doc`: this text's, edited. */
   save(doc: Node): string {
     if (this.#saved?.doc === doc) return this.#saved.text;
+    return this.#write(doc).text;
+  }
+
+  #write(doc: Node): { doc: Node; text: string; blocks: string[] } {
     const nodes: Node[] = [];
     doc.forEach((n) => { nodes.push(n); });
     const definitions = nodes.filter((n) => n.type.name === 'markdown').map((n) => n.textContent).filter((t) => /^ {0,3}\[[^\]]+\]:/m.test(t)).flatMap((t) => split(t).pieces.filter((x) => x.definition).map((x) => x.text)).join('\n\n');
@@ -175,59 +182,50 @@ export class MarkdownText {
     }
     text += out.length ? this.#tail || '' : '';
     if (this.#crlf) text = text.replace(/\n/g, '\r\n');
-    this.#saved = { doc, text };
-    return text;
+    const blocks = nodes.map((n) => out.find((p) => p.node === n)?.text ?? '');
+    return this.#saved = { doc, text, blocks };
   }
 
   /**
-   * `value`, set from outside, as a change of `doc`: the blocks between `from` and `to` (positions in `doc`) are now
-   * `nodes`. The blocks before and after stay as they are, and with them a cursor in them. null when nothing differs.
+   * `value`, set from outside, as steps of `tr`, whose document is this text as it was: what differs changes, and a
+   * cursor stays with the words it is in. An empty line, or a space at the end of one, that a writer has just made stays
+   * too, although `value` cannot have it.
    */
-  update(doc: Node, value: string): { from: number; to: number; nodes: Node[] } | null {
-    const old: Node[] = [], texts: string[] = [];
-    doc.forEach((n) => {
-      const o = this.#origins.get(n.attrs.origin as number);
-      old.push(n);
-      texts.push(o && n.eq(o.node) ? o.text : '');
-    });
-    const next = this.open(value);
-    const fresh: Node[] = [];
-    next.forEach((n) => { fresh.push(n); });
-    const text = (n: Node) => this.#origins.get(n.attrs.origin as number)?.text ?? '';
+  update(tr: Transform, value: string): void {
+    const { doc } = tr;
+    const texts = (this.#saved?.doc === doc && this.#saved.blocks) || this.#write(doc).blocks;
+    const olds = doc.children, next = this.open(value), whole = this.#saved!.blocks!;
+    const unsaid = (i: number) => !texts[i] && texts.some((t) => t);
+    // no text: the empty line there is
+    const news = !value.trim() && olds.some((_, i) => unsaid(i)) ? [] : next.children;
     // a block is the same when its markdown is, and it is shown the same way
-    const same = (i: number, k: number) => {
-      const a = old[i]!, b = fresh[k]!;
-      return (texts[i] && texts[i] === text(b) && a.type === b.type) || (!texts[i] && a.type === b.type && a.type.create({ ...a.attrs, origin: null }, a.content).eq(b.type.create({ ...b.attrs, origin: null }, b.content)));
-    };
-    let head = 0;
-    while (head < old.length && head < fresh.length && same(head, head)) head++;
-    let foot = 0;
-    while (foot < old.length - head && foot < fresh.length - head && same(old.length - 1 - foot, fresh.length - 1 - foot)) foot++;
-    // the blocks that stay now stand for the new text's
-    const adopt = (a: Node, b: Node) => {
-      const o = this.#origins.get(b.attrs.origin as number)!;
-      const id = a.attrs.origin as number | null;
-      renamed.set(b.attrs.origin as number, id ?? -1);
-      if (id !== null && o) this.#origins.set(id, { ...o, node: a });
-    };
-    const renamed = new Map<number, number>();
-    for (let i = 0; i < head; i++) adopt(old[i]!, fresh[i]!);
-    for (let i = 1; i <= foot; i++) adopt(old[old.length - i]!, fresh[fresh.length - i]!);
-    for (const n of [...old, ...fresh]) {
-      const o = this.#origins.get(n.attrs.origin as number);
-      if (o && renamed.has(o.after)) o.after = renamed.get(o.after)!;
+    const key = (text: string | undefined, n: Node, i: number) => (text ? `${n.type.name === 'markdown'}${text}` : `\0${i}`);
+    const keys = { olds: olds.map((n, i) => key(texts[i], n, i)), news: news.map((n, i) => key(whole[i], n, -1 - i)) };
+    const steps = align(olds, news, keys, unsaid);
+    patch(tr, doc.content.size, olds, news, steps, keys);
+    // the blocks on the screen now stand for the new text's. One without an origin, or with that of the block it was split from, gets one
+    const ids = new Set<number>();
+    let at = 0, x = 0, before = 0;
+    for (const s of steps) {
+      if (s.now === null && !s.stays) continue;
+      const node = tr.doc.child(x++), pos = at;
+      at += node.nodeSize;
+      if (s.now === null) continue;
+      const fresh = news[s.now]!.attrs.origin as number | null, origin = this.#origins.get(fresh!);
+      if (fresh === null || !origin) continue;
+      let id = node.attrs.origin as number | null;
+      if (id === null || ids.has(id)) tr.setNodeAttribute(pos, 'origin', id = fresh);
+      ids.add(id);
+      this.#origins.set(id, { ...origin, node: tr.doc.child(x - 1), after: before });
+      before = id;
     }
-    this.#saved = null;
-    let from = 0;
-    for (let i = 0; i < head; i++) from += old[i]!.nodeSize;
-    let to = doc.content.size;
-    for (let i = 1; i <= foot; i++) to -= old[old.length - i]!.nodeSize;
-    const nodes = fresh.slice(head, fresh.length - foot);
-    return from === to && !nodes.length ? null : { from, to, nodes };
+    // what never got on the screen
+    for (const n of next.children) if (!ids.has(n.attrs.origin as number)) this.#origins.delete(n.attrs.origin as number);
+    this.is(tr.doc, value);
   }
 
-  /** Whether `doc` is `source` now (after update()). */
+  /** Whatever `doc` would be written as, it is `source` now (after update()). */
   is(doc: Node, source: string): void {
-    this.#saved = { doc, text: source };
+    this.#saved = { doc, text: source, blocks: null };
   }
 }

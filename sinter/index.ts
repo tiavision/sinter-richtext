@@ -1,6 +1,8 @@
 // The package's entry: the commands on the markdown source, for an app's own scripts (a button outside the editor, a
-// test), and `insertMarkdown`, for a picker outside either editor.
+// test), `insertMarkdown`, for a picker outside either editor, and `mergeText` and what it is made of, for a text that
+// several people edit.
 // The editors themselves are components, <rt-editor> and <rt-visual>: named in `sinter({ libraries })`, nothing to import.
 export * from './commands.js';
 export * from './insert.js';
+export { mergeText, movePosition, textChanges, type TextChange } from './text.js';
 export type { RtFormat, RtLink, RtText } from './sinter.types.js';
