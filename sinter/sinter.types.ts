@@ -7,6 +7,18 @@ export interface RtLink {
   label: string;
 }
 
+/** A place in the markdown: the letters before it. `from` is where a selection began, `to` where the cursor is. */
+export interface RtPlace { from: number; to: number }
+
+/** Someone else who writes in the text, to be shown there. */
+export interface RtCursor extends RtPlace {
+  /** tells them from the others */
+  id: string;
+  name: string;
+  /** a CSS color, dark enough for white letters on it */
+  color: string;
+}
+
 /** The words of both editors, for another language. Each has its English default, so a page gives the ones it needs. */
 export interface RtText {
   /** <rt-editor>'s tabs: "Write", "Preview" */

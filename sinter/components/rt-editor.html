@@ -18,11 +18,13 @@
   - describedby, invalid: the textarea's aria-describedby (the ids of a page's help and error text)
     and aria-invalid, for a form field whose help and errors the page draws itself. A sinter form posts state (data-sn-body), so the field has no name.
   - text: the words, for another language (RtText; English by default).
+  - cursors: others who write in the text (RtCursor), shown at their places in the markdown, by name and color.
+  - its event `cursor`: where the writer is in the markdown (RtPlace), to tell the others; null when they leave.
   - slot preview: what the Preview shows; rendered only while it is shown.
   - slot toolbar: replaces the buttons; any element with `data-rt-command="bold"` (a CommandName) runs
     that command, so an app's own buttons keep the keys and the undo.
 -->
-<template data-sn-props="{ value: string; label: string; layout?: 'tabs' | 'split'; placeholder?: string; rows?: number; required?: boolean; disabled?: boolean; maxlength?: number; describedby?: string; invalid?: boolean; text?: Partial<RtText> }" data-sn-emits="{ change: string }">
+<template data-sn-props="{ value: string; label: string; layout?: 'tabs' | 'split'; placeholder?: string; rows?: number; required?: boolean; disabled?: boolean; maxlength?: number; describedby?: string; invalid?: boolean; text?: Partial<RtText>; cursors?: RtCursor[] }" data-sn-emits="{ change: string; cursor: RtPlace | null }">
   <div class="rt" data-rt-editor data-sn-state="{ tab: 'write', holding: false, held: '' }" data-sn-class="{ split: layout === 'split' }">
     <div class="bar">
       <template data-sn-if="layout !== 'split'">
@@ -54,6 +56,7 @@
     </div>
     <div class="panes">
       <textarea data-sn-ref="input" spellcheck="true" data-sn-show="layout === 'split' || tab === 'write'" data-sn-attr="{ value: holding ? held : value, placeholder, rows: rows ?? 8, required, disabled, maxlength, 'aria-label': label, 'aria-describedby': describedby, 'aria-invalid': invalid ? 'true' : null }" data-sn-on-input="!holding && emit('change', $el.value)"></textarea>
+      <div class="others" aria-hidden="true" data-sn-show="!!cursors?.length && (layout === 'split' || tab === 'write')"><div data-sn-ref="others"></div></div>
       <template data-sn-if="layout === 'split' || tab === 'preview'">
         <div class="preview" aria-live="off" data-sn-ref="preview" data-sn-attr="{ tabindex: layout === 'split' ? '0' : null, role: layout === 'split' ? 'region' : null, 'aria-label': layout === 'split' ? (text?.previewOf ? text.previewOf(label) : label + ': preview') : null }"><slot name="preview"><p class="empty" data-sn-text="text?.empty ?? 'Nothing to preview.'"></p></slot></div>
       </template>
@@ -103,6 +106,7 @@
   .mono { font-family: ui-monospace, monospace; }
   .panes { display: grid; }
   textarea {
+    grid-area: 1 / 1;
     box-sizing: border-box;
     width: 100%;
     min-height: 8em;
@@ -131,5 +135,31 @@
     .split textarea { max-height: 75vh; }
     .split .preview { contain: size; max-height: none; border-top: 0; border-left: 1px solid var(--rt-line); }
   }
+  /* others who write here: a line in their color, their name for a moment and when pointed at */
+  .rt-cursor { position: relative; border-inline-start: 2px solid var(--rt-of); margin-inline: -1px; pointer-events: auto; user-select: none; }
+  .rt-name::before {
+    content: attr(data-name);
+    position: absolute;
+    z-index: 1;
+    bottom: 100%;
+    inset-inline-start: -2px;
+    padding: 0 0.4em;
+    border-radius: 3px 3px 3px 0;
+    background: var(--rt-of);
+    color: #fff;
+    font: 600 11px/1.5 system-ui, sans-serif;
+    white-space: nowrap;
+    pointer-events: none;
+    opacity: 0;
+    animation: rt-name 4s var(--rt-since) both;
+  }
+  .low > .rt-name::before { bottom: auto; top: 100%; border-radius: 0 3px 3px; }
+  .rt-cursor:hover .rt-name::before { animation: none; opacity: 1; }
+  .rt-selected { background: color-mix(in srgb, var(--rt-of) 22%, transparent); }
+  @keyframes rt-name { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
+  /* the text again, unseen, over the textarea: what is drawn in it is at the same place */
+  .others { position: relative; grid-area: 1 / 1; overflow: hidden; pointer-events: none; min-width: 0; min-height: 0; contain: size; }
+  .others[hidden] { display: none; }
+  .others > div { position: absolute; box-sizing: border-box; color: transparent; white-space: pre-wrap; overflow-wrap: break-word; }
   .empty { opacity: 0.6; margin: 0; }
 </style>

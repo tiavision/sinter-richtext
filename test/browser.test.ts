@@ -441,6 +441,66 @@ test('markdown: what somebody else writes leaves the cursor, and the text select
   await check();
 });
 
+const place = (p: Page) => p.textContent('#place');
+
+test('visual and markdown: tells where the writer is, and that they left', async () => {
+  const { page: p, check } = await open('visual.html');
+  await p.waitForSelector(`${TEXT} h1`);
+  expect(await place(p)).toBe('none');
+  await put(p, 'chips', true, `${TEXT} p`);
+  expect(await place(p)).toBe('chips__|.\n\n* Lon');
+  await put(p, 'Lon');
+  expect(await place(p)).toBe('|don\n* La');
+  await p.keyboard.type('g');
+  expect(await place(p)).toBe('|don\n* La');
+  // the bar is not away
+  await p.focus(`#post [data-rt-command=style]`);
+  expect(await place(p)).toBe('|don\n* La');
+  await p.focus('#outside');
+  expect(await place(p)).toBe('away');
+  await p.click('#post [data-rt-mode=markdown]');
+  await select(p, (await draft(p))!.replace('short', '«short»'));
+  await p.waitForFunction(() => document.querySelector('#place')!.textContent!.startsWith('short|'));
+  await p.focus('#outside');
+  expect(await place(p)).toBe('away');
+  await check();
+});
+
+/** The letters before each cursor on the screen, what is selected, and that the two are where the text has them. */
+const shown = (p: Page, root: string) => p.$eval(root, (el) => [...el.querySelectorAll<HTMLElement>('.rt-cursor')].map((c) => {
+  const r = document.createRange();
+  r.setStart(el, 0);
+  r.setEndBefore(c);
+  return `${r.toString().slice(-6)}|${c.querySelector<HTMLElement>('.rt-name')!.dataset.name}`;
+}).concat([...el.querySelectorAll('.rt-selected')].map((s) => s.textContent!)));
+
+test('visual and markdown: shows others where they are, and they stay at their words', async () => {
+  const { page: p, check } = await open('visual.html');
+  await p.waitForSelector(`${TEXT} h1`);
+  await press(p, '#mia');
+  await p.waitForSelector(`${TEXT} .rt-cursor`);
+  expect(await shown(p, TEXT)).toEqual([expect.stringMatching(/A \|Mia$/), 'ashire|Ben', 'Lancashire']);
+  expect(await p.$eval(`${TEXT} .rt-cursor`, (c) => getComputedStyle(c).borderInlineStartColor)).toBe('rgb(179, 38, 30)');
+  expect(await p.$eval(`${TEXT} .rt-selected`, (c) => getComputedStyle(c).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
+  // typing before them, and beside them: the page is told, and they are no part of the text
+  await put(p, 'Fish');
+  await p.keyboard.type('es');
+  expect(await shown(p, TEXT)).toContain('Lancashire');
+  expect(await draft(p)).toBe(POST.replace('Fish &', 'Fishes &'));
+
+  await p.click('#post [data-rt-mode=markdown]');
+  await p.waitForSelector('.others .rt-cursor');
+  expect(await shown(p, '.others > div')).toEqual([expect.stringMatching(/A \*\|Mia$/), 'ashire|Ben', 'Lancashire']);
+  // the unseen text lies over the textarea's: as high, and as wide
+  const size = await p.$eval('#post textarea', (t) => [t.scrollHeight, t.clientWidth, document.querySelector('.others > div')!.clientHeight, document.querySelector('.others > div')!.clientWidth]);
+  expect(Math.abs(size[0]! - size[2]!)).toBeLessThanOrEqual(24);
+  expect(size[1]).toBe(size[3]);
+  if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/markdown.png` });
+  await p.click('#post [data-rt-mode=visual]');
+  if (process.env.SHOTS) { await p.waitForTimeout(100); await p.screenshot({ path: `${process.env.SHOTS}/visual.png` }); }
+  await check();
+});
+
 test('a word being composed is not cut short by somebody else\'s edit, and both are kept', async () => {
   for (const mode of ['visual', 'markdown']) {
     const { page: p, check } = await open('visual.html');

@@ -4,6 +4,7 @@
 // the markup, emits `change` as typing does. It writes no node sinter renders: it edits the text of the
 // textarea it was handed as a ref, as a user would.
 import { RtEditorComponent } from './rt-editor.html';
+import { flag, Moves } from '../flag.js';
 import type { RtInsert } from '../insert.js';
 import { mergeText, movePosition, textChanges } from '../text.js';
 import { bold, code, commands, diff, indent, insert, italic, link, newline, pasteLink, type Command, type TextState } from '../commands.js';
@@ -18,13 +19,24 @@ export class RtEditor extends RtEditorComponent {
   /** the textarea as the writer last left it: a value from the page moves the cursor to its end */
   #last: TextState = { text: '', start: 0, end: 0 };
   #composing = false;
+  /** where the writer is, as last said */
+  #place = 'null';
+  #drawn = '';
+  #moves = new Moves();
 
   connected() {
     const { input, toolbar } = this.refs;
     const signal = this.#stop.signal;
     this.#note();
-    document.addEventListener('selectionchange', () => document.activeElement === input && this.#note(), { signal });
-    input.addEventListener('select', () => this.#note(), { signal });
+    document.addEventListener('selectionchange', () => document.activeElement === input && this.#moved(), { signal });
+    input.addEventListener('select', () => this.#moved(), { signal });
+    input.addEventListener('focus', () => this.#say(), { signal });
+    input.addEventListener('blur', () => this.#say(true), { signal });
+    // the others' cursors are over the text, at whatever size it has
+    const sized = new ResizeObserver(() => this.#fit());
+    sized.observe(input);
+    signal.addEventListener('abort', () => sized.disconnect());
+    this.#draw();
     // on the window, to be ahead of the markup's listener: that one sends the edit, and the page may answer at once
     window.addEventListener('input', (e) => e.target === input && this.#note(), { signal, capture: true });
 
@@ -75,8 +87,11 @@ export class RtEditor extends RtEditorComponent {
     // CSP refuses a style attribute
     input.style.setProperty('--rt-rows', String(input.rows));
     // the preview follows the source, scrolled or typed in (after the preview has drawn the edit)
-    input.addEventListener('scroll', () => this.#follow(), { signal, passive: true });
-    input.addEventListener('input', () => requestAnimationFrame(() => this.#follow()), { signal });
+    input.addEventListener('scroll', () => { this.#follow(); this.#fit(); }, { signal, passive: true });
+    input.addEventListener('input', () => {
+      this.#say();
+      requestAnimationFrame(() => this.#follow());
+    }, { signal });
 
     // a button keeps the focus and the selection in the textarea
     toolbar.addEventListener('mousedown', (e) => {
@@ -91,10 +106,69 @@ export class RtEditor extends RtEditorComponent {
 
   propsChanged() {
     this.#keep();
+    this.#draw();
   }
 
   disconnected() {
     this.#stop.abort();
+  }
+
+  #moved() {
+    this.#note();
+    this.#say();
+  }
+
+  /** Tells where the writer is. */
+  #say(away = false) {
+    const { input } = this.refs;
+    const back = input.selectionDirection === 'backward';
+    const [a, b] = [input.selectionStart, input.selectionEnd];
+    const place = away || document.activeElement !== input ? null : back ? { from: b, to: a } : { from: a, to: b };
+    const said = JSON.stringify(place);
+    if (said === this.#place) return;
+    this.#place = said;
+    this.emit('cursor', place);
+  }
+
+  /** The others: the text once more, over the textarea, with their cursors in it. */
+  #draw() {
+    const { others, input } = this.refs;
+    const cursors = this.props.cursors ?? [];
+    const text = input.value;
+    const now = cursors.length ? JSON.stringify([text, cursors]) : '';
+    if (now === this.#drawn) return;
+    this.#drawn = now;
+    const inside = (n: number) => Math.max(0, Math.min(n, text.length));
+    const all = cursors.map((c) => ({ ...c, since: this.#moves.since(c, text), from: inside(Math.min(c.from, c.to)), to: inside(Math.max(c.from, c.to)), at: inside(c.to) }));
+    const cuts = [...new Set([0, text.length, ...all.flatMap((c) => [c.from, c.to])])].sort((a, b) => a - b);
+    const nodes: Node[] = [];
+    cuts.forEach((from, i) => {
+      for (const c of all) if (c.at === from) nodes.push(flag(c, c.since));
+      const to = cuts[i + 1];
+      if (to === undefined) return;
+      const part = document.createElement('span');
+      part.textContent = text.slice(from, to);
+      const who = all.find((c) => c.from <= from && c.to >= to);
+      if (who) {
+        part.className = 'rt-selected';
+        part.style.setProperty('--rt-of', who.color);
+      }
+      nodes.push(part);
+    });
+    others.replaceChildren(...(cursors.length ? nodes : []));
+    this.#fit();
+  }
+
+  /** Lays the unseen text out as the textarea does its own. */
+  #fit() {
+    if (!this.props.cursors?.length) return;
+    const { others, input } = this.refs;
+    const from = getComputedStyle(input);
+    for (const p of ['font-family', 'font-size', 'font-weight', 'font-style', 'line-height', 'letter-spacing', 'word-spacing', 'tab-size', 'text-align', 'direction', 'text-indent', 'padding', 'overflow-wrap', 'word-break']) others.style.setProperty(p, from.getPropertyValue(p));
+    // without the scrollbar
+    others.style.width = `${input.clientWidth}px`;
+    others.style.left = `${input.clientLeft}px`;
+    others.style.top = `${input.clientTop - input.scrollTop}px`;
   }
 
   #note() {

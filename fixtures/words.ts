@@ -1,5 +1,5 @@
 // The editors' words in German, as an app that shows another language gives them.
-import type { RtText } from '@tiavision/sinter-richtext';
+import type { RtCursor, RtText } from '@tiavision/sinter-richtext';
 
 const GERMAN: RtText = {
   write: 'Schreiben',
@@ -43,3 +43,9 @@ const GERMAN: RtText = {
 export function editor(locale: string): Partial<RtText> {
   return locale === 'de' ? GERMAN : {};
 }
+
+/** Mia in front of `word`, and Ben with `selected` selected. */
+export const mia = (text: string, word: string, selected: string): RtCursor[] => {
+  const at = text.indexOf(word), from = text.indexOf(selected);
+  return [{ id: 'mia', name: 'Mia', color: '#b3261e', from: at, to: at }, { id: 'ben', name: 'Ben', color: '#0b57d0', from, to: from + selected.length }];
+};
