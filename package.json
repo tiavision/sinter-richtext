@@ -1,6 +1,6 @@
 {
   "name": "@tiavision/sinter-richtext",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Markdown editors for sinter: a visual one that shows the finished text, and one for the source in a textarea with a toolbar and a preview. Both keep the markdown.",
   "license": "MIT",
   "author": "Tia Heinrich",
