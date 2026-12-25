@@ -30,7 +30,8 @@ function typed(source: string, i: number, text: string): string {
   return t.save(state.tr.insertText(text, end).doc);
 }
 
-const FILES = [join(PKG, 'README.md'), ...['docs', '.'].flatMap((d) => readdirSync(join(PKG, 'vendor/sinter-markdown', d)).filter((f) => f.endsWith('.md')).map((f) => join(PKG, 'vendor/sinter-markdown', d, f)))];
+const MARKDOWN = join(PKG, 'node_modules/@tiaforge-ui/sinter-markdown');
+const FILES = [join(PKG, 'README.md'), ...['docs', '.'].flatMap((d) => readdirSync(join(MARKDOWN, d)).filter((f) => f.endsWith('.md')).map((f) => join(MARKDOWN, d, f)))];
 const PAGE = `Title
 =====
 

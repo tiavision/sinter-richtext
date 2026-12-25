@@ -35,8 +35,8 @@ export * as md from '@tiaforge-ui/sinter-markdown';
 ```
 
 The editors need no helpers of their own. For `<rt-editor>` alone `sinter-markdown` is an optional peer: the preview is
-a slot, so any display can fill it. `<rt-visual>` reads the text with sinter-markdown's parser and needs the version
-that gives each block's lines (the first after 0.25.0).
+a slot, so any display can fill it. `<rt-visual>` reads the text with sinter-markdown's parser, so it needs that
+package. Both need sinter 0.26.0 or later.
 
 A page that uses only `<rt-editor>` needs nothing of the visual one. But in an app where several pages use `<rt-visual>`,
 sinter's build puts it in the `vendor` chunk that every page loads. A chunk of its own keeps it from the others:
@@ -47,7 +47,7 @@ sinter's build puts it in the `vendor` chunk that every page loads. A chunk of i
   name: 'editor-chunk',
   config: () => ({ build: { rollupOptions: { output: { codeSplitting: { groups: [{
     name: 'editor', priority: 5, includeDependenciesRecursively: false,
-    test: /[\\/]node_modules[\\/](?:prosemirror-|orderedmap|w3c-keyname|rope-sequence|@tiaforge-ui[\\/]sinter-(?:markdown|richtext[\\/]sinter[\\/](?:components|visual)))/,
+    test: /[\\/]node_modules[\\/](?:prosemirror-|orderedmap|w3c-keyname|rope-sequence|@tiaforge-ui[\\/]sinter-markdown|@tiavision[\\/]sinter-richtext[\\/]sinter[\\/](?:components|visual))/,
   }] } } } } }),
 }
 ```
@@ -248,7 +248,6 @@ test/
   shared.test.ts         a text somebody else changes while it is open, and merging, also at random
   check.test.ts          `sinter check` over the fixture pages: no error, no warning
   browser.test.ts        the fixtures built as an app, in Chromium under a strict CSP and Trusted Types
-vendor/                  sinter-markdown ahead of its release, for development (vendor/README.md)
 ```
 
 ## Developing
@@ -286,7 +285,9 @@ git tag v0.1.0 && git push origin v0.1.0
 ```
 
 then on npmjs.com, the package's Settings → Trusted publishing → GitHub Actions: organization `tiavision`, repository
-`sinter-richtext`, workflow `release.yml`, environment `release`. Every later version goes through the workflow.
+`sinter-richtext`, workflow `release.yml`, environment `release`, and `npm publish` allowed (npm allows only staged
+publishing by default). npm drops this setting when nothing was published with it within 2 days, so make it just before
+the second version. Every later version goes through the workflow.
 
 ## License
 
