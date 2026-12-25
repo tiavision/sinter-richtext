@@ -9,6 +9,7 @@ import { liftListItem, sinkListItem, splitListItem } from 'prosemirror-schema-li
 import { EditorState, type Command } from 'prosemirror-state';
 import { EditorView, type NodeView } from 'prosemirror-view';
 import type { RtInsert } from '../insert.js';
+import { mergeText } from '../text.js';
 import { address } from '../visual/address.js';
 import { formats, insertDivider, insertNodes, leaveCode, linkAt, listAt, mark, plainAtStart, replaceBlocks, rules, setLink, setStyle, styleAt, toggleList, toggleQuote, tidy, unlink } from '../visual/commands.js';
 import { MarkdownText } from '../visual/document.js';
@@ -170,8 +171,10 @@ export class RtVisual extends RtVisualComponent {
     if (value === this.#value) return;
     this.#value = value;
     const { state } = this.#view;
-    const change = this.#text.update(state.doc, value);
-    if (change) this.#view.dispatch(state.tr.replaceWith(change.from, change.to, change.nodes).setMeta('value', true).setMeta('addToHistory', false));
+    const tr = state.tr;
+    this.#text.update(tr, value);
+    // a format chosen for what is typed next stays chosen
+    if (tr.docChanged) this.#view.dispatch(tr.setStoredMarks(state.storedMarks).setMeta('value', true).setMeta('addToHistory', false));
     this.#text.is(this.#view.state.doc, value);
     this.#follow();
   }
@@ -179,8 +182,10 @@ export class RtVisual extends RtVisualComponent {
   #send() {
     const text = this.#text.save(this.#view.state.doc);
     if (text === this.#value) return;
+    // a value that waits for the end of a word being composed has what somebody else wrote: this edit goes into it
+    const all = this.#late ? mergeText(this.#value, text, this.props.value).text : text;
     this.#value = text;
-    this.emit('change', text);
+    this.emit('change', all);
     this.#count();
   }
 

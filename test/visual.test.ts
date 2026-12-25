@@ -182,21 +182,22 @@ describe('a new value from outside', () => {
     const t = new MarkdownText(s);
     let state = EditorState.create({ doc: t.open(source) });
     if (edit >= 0) { state = state.apply(state.tr.insertText('!', edit)); t.save(state.doc); }
-    const u = t.update(state.doc, value);
-    if (u) state = state.apply(state.tr.replaceWith(u.from, u.to, u.nodes));
+    const tr = state.tr;
+    t.update(tr, value);
+    state = state.apply(tr);
     state.doc.check();
     expect(t.save(state.doc.copy(state.doc.content))).toBe(value);
-    return u;
+    return tr;
   };
   test('replaces the blocks that differ alone', () => {
-    const u = change('a\n\n[[Page]]\n\n* c\n', 'a\n\n[Page](entry:1~page)\n\n* c\n');
-    expect(u!.from).toBe(3);
-    expect(u!.nodes).toHaveLength(1);
+    const { ranges } = change('a\n\n[[Page]]\n\n* c\n', 'a\n\n[Page](entry:1~page)\n\n* c\n').mapping.maps[0] as unknown as { ranges: number[] };
+    expect(ranges[0]).toBeGreaterThanOrEqual(3);
+    expect(ranges[0]! + ranges[1]!).toBeLessThanOrEqual(13);
     change('a\n\nb', 'a\n\nx\n\ny\n\nb\n');
     change('a\n\nb\n\nc', 'a\n\nc');
     change('', 'a');
     change('a', '');
-    expect(change('a\n\nb', 'a!\n\nb', 2)).toBeNull();
+    expect(change('a\n\nb', 'a!\n\nb', 2).docChanged).toBe(false);
     change('a\n\nb', 'a!\n\nc', 2);
   });
 });

@@ -14,6 +14,8 @@
     <pre id="draft" data-sn-text="draft"></pre>
     <output id="mode" data-sn-text="mode"></output>
     <button id="outside" type="button" data-sn-on-click="draft = draft.replace('[[Potatoes]]', '[Potatoes](entry:1~potatoes)')">Save</button>
+    <!-- another person's edit, at the start of the paragraph -->
+    <button id="other" type="button" data-sn-on-click="draft = draft.replace('A *short*', 'Here is a *short*')">Other</button>
   </main>
   <section id="levels" data-sn-state="{ text: '' }">
     <rt-visual data-sn-model="text" data-sn-with="{ label: 'Levels', levels: [2, 3] }"></rt-visual>
