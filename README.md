@@ -78,6 +78,7 @@ at the start of the line takes it back. An address pasted over selected words li
 Its look follows the page's font and colors. `--rt-link`, set on the page or around the editor, is the color of links in the
 text (the browser's without it). The library's styles are in the layer `sinter-lib`: with a stylesheet that styles bare
 elements in a layer of its own (temper), put that layer first (`@layer tm, sinter-lib;` before any other CSS).
+On a page with temper, the small gaps in both editors are its `--tm-space-xs` and `--tm-space-sm`.
 
 ### What is saved
 
