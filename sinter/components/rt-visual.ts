@@ -8,11 +8,14 @@ import type { Node, Schema } from 'prosemirror-model';
 import { liftListItem, sinkListItem, splitListItem } from 'prosemirror-schema-list';
 import { EditorState, type Command } from 'prosemirror-state';
 import { EditorView, type NodeView } from 'prosemirror-view';
+import { Moves } from '../flag.js';
 import type { RtInsert } from '../insert.js';
+import type { RtPlace } from '../sinter.types.js';
 import { mergeText } from '../text.js';
 import { address } from '../visual/address.js';
 import { formats, insertDivider, insertNodes, leaveCode, linkAt, listAt, mark, plainAtStart, replaceBlocks, rules, setLink, setStyle, styleAt, toggleList, toggleQuote, tidy, unlink } from '../visual/commands.js';
 import { MarkdownText } from '../visual/document.js';
+import { others } from '../visual/others.js';
 import { readBlocks, Unsupported } from '../visual/read.js';
 import { levelOf, pasted, schemaFor } from '../visual/schema.js';
 import { RtVisualComponent } from './rt-visual.html';
@@ -26,6 +29,11 @@ export class RtVisual extends RtVisualComponent {
   #allow = '';
   /** a value that came while a word was being composed, or while the markdown was shown */
   #late = false;
+  /** the others as last drawn, and the text they were drawn in */
+  #drawn: unknown[] = [];
+  #moves = new Moves();
+  /** where the writer is, as last said */
+  #place = 'null';
 
   get #mode(): 'visual' | 'markdown' {
     return ((this.state.chosen || this.props.mode) === 'markdown' ? 'markdown' : 'visual');
@@ -51,11 +59,13 @@ export class RtVisual extends RtVisualComponent {
         this.#view.updateState(this.#view.state.apply(tr));
         if (tr.docChanged && !tr.getMeta('value')) this.#send();
         this.#follow();
+        this.#say();
       },
       transformPastedHTML: pasted,
       handlePaste: (_, event) => this.#pasteAddress(event.clipboardData?.getData('text/plain') ?? ''),
     });
     this.#follow();
+    this.#draw();
     this.#count();
     this.#name();
 
@@ -88,6 +98,9 @@ export class RtVisual extends RtVisualComponent {
       e.preventDefault();
     }, { signal });
     check.addEventListener('focus', () => this.#view.focus(), { signal });
+    host.addEventListener('focusin', () => this.#say(), { signal });
+    // to a button of the bar is not away
+    this.root.addEventListener('focusout', (e) => this.root.contains(e.relatedTarget as globalThis.Node | null) || this.#say(true), { signal });
     host.addEventListener('compositionend', () => setTimeout(() => this.#late && this.#take()), { signal });
     this.root.addEventListener('rt-insert', (e) => {
       if (e.target !== this.root || this.#mode === 'markdown') return;
@@ -105,6 +118,7 @@ export class RtVisual extends RtVisualComponent {
     } else if (this.props.value !== this.#value) this.#take();
     // the label, whether it can be edited
     this.#view.setProps({});
+    this.#draw();
     this.#count();
     this.#name();
   }
@@ -159,6 +173,7 @@ export class RtVisual extends RtVisualComponent {
         keymap(baseKeymap),
         gapCursor(),
         tidy(),
+        others,
       ],
     });
   }
@@ -177,6 +192,37 @@ export class RtVisual extends RtVisualComponent {
     if (tr.docChanged) this.#view.dispatch(tr.setStoredMarks(state.storedMarks).setMeta('value', true).setMeta('addToHistory', false));
     this.#text.is(this.#view.state.doc, value);
     this.#follow();
+  }
+
+  /** The others, where they are in the text. */
+  #draw() {
+    const { cursors = [], value } = this.props;
+    // positions in a text that is not on the screen yet: the ones there move along with it
+    if (this.#mode === 'markdown' || value !== this.#value || this.#view.composing) return;
+    const now = [this.#view.state.doc, JSON.stringify(cursors)];
+    if (now.every((x, i) => x === this.#drawn[i]) || (!cursors.length && !this.#drawn.length)) return;
+    this.#drawn = cursors.length ? now : [];
+    const { state } = this.#view;
+    const at = (offset: number) => this.#text.posOf(state.doc, lf(value), lf(value.slice(0, offset)).length);
+    this.#view.dispatch(state.tr.setMeta(others, cursors.map((c) => ({ ...c, from: at(c.from), to: at(c.to), since: this.#moves.since(c, value) }))).setMeta('addToHistory', false));
+  }
+
+  /** Tells where the writer is. */
+  #say(away = false) {
+    let place: RtPlace | null = null;
+    if (!away && this.#view.hasFocus() && this.#mode === 'visual') {
+      const { doc, selection } = this.#view.state;
+      const value = lf(this.#value), crlf = value.length !== this.#value.length;
+      const at = (pos: number) => {
+        const offset = this.#text.offsetOf(doc, value, pos);
+        return crlf ? offset + (value.slice(0, offset).match(/\n/g)?.length ?? 0) : offset;
+      };
+      place = { from: at(selection.anchor), to: at(selection.head) };
+    }
+    const said = JSON.stringify(place);
+    if (said === this.#place) return;
+    this.#place = said;
+    this.emit('cursor', place);
   }
 
   #send() {
@@ -306,6 +352,9 @@ export class RtVisual extends RtVisualComponent {
     return this.#run(setLink(target, ''));
   }
 }
+
+/** With every line's end as the document has it. */
+const lf = (text: string) => text.replace(/\r\n/g, '\n');
 
 /** An item of a list, with a box to tick when it is a task. */
 class Item implements NodeView {

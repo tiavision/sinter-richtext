@@ -5,4 +5,4 @@
 export * from './commands.js';
 export * from './insert.js';
 export { mergeText, movePosition, textChanges, type TextChange } from './text.js';
-export type { RtFormat, RtLink, RtText } from './sinter.types.js';
+export type { RtCursor, RtFormat, RtLink, RtPlace, RtText } from './sinter.types.js';

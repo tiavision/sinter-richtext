@@ -5,6 +5,7 @@ import { tokenize } from '@tiaforge-ui/sinter-markdown/parser';
 import type { Node, Schema } from 'prosemirror-model';
 import type { Transform } from 'prosemirror-transform';
 import { align, patch } from './patch.js';
+import { offsetOf, posOf } from './places.js';
 import { readBlocks, shape, Unsupported } from './read.js';
 import { isList, styleOf, writeBlock, type Style } from './write.js';
 
@@ -223,6 +224,21 @@ export class MarkdownText {
     for (const n of next.children) if (!ids.has(n.attrs.origin as number)) this.#origins.delete(n.attrs.origin as number);
     this.is(tr.doc, value);
   }
+
+  /** Where the position `pos` of `doc`, which is `source` in markdown, is in that. */
+  offsetOf(doc: Node, source: string, pos: number): number {
+    return offsetOf(doc, source, this.#markdownOf, pos);
+  }
+
+  /** The position in `doc` of the place `offset` in `source`. */
+  posOf(doc: Node, source: string, offset: number): number {
+    return posOf(doc, source, this.#markdownOf, offset);
+  }
+
+  #markdownOf = (n: Node): string => {
+    const o = this.#origins.get(n.attrs.origin as number);
+    return o && n.eq(o.node) ? o.text : writeBlock(n, { style: o ? styleOf(o.text) : DEFAULT });
+  };
 
   /** Whatever `doc` would be written as, it is `source` now (after update()). */
   is(doc: Node, source: string): void {

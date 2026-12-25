@@ -120,6 +120,19 @@ The arguments are the text both began with, this writer's and the other's. `conf
 same words: the text then has the two, the other's first, for a person to look at. `textChanges(a, b)` gives the
 changes that make `b` of `a`, and `movePosition` where a position is after them.
 
+Both editors show where the others are. The event `cursor` says where the writer is, as places in the markdown
+(`{ from, to }`, `to` being the cursor; `null` when they leave), and `cursors` takes those of the others, each with an
+`id`, a `name` and a `color`:
+
+```html
+<rt-visual data-sn-model="draft" data-sn-with="{ label: 'Text', cursors: others }"
+           data-sn-on-cursor="app.tell($event.detail)"></rt-visual>
+```
+
+A cursor is a line in its color; the name shows for a few seconds after a move, and when pointed at. How the places
+get to the others is the app's part. They count in the text of that moment, so an app whose texts change meanwhile sends
+them relative to the letters around them (Yjs has relative positions for this).
+
 ### Another language
 
 The names of the buttons, the link's fields and every other word of the editors are English. `text` replaces them, in
