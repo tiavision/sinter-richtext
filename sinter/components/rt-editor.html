@@ -76,8 +76,8 @@
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 4px 12px;
-    padding: 4px 6px;
+    gap: var(--tm-space-xs, 4px) 12px;
+    padding: var(--tm-space-xs, 4px) 6px;
     border-bottom: 1px solid var(--rt-line);
     background: var(--rt-soft);
     border-radius: 6px 6px 0 0;
@@ -92,7 +92,7 @@
     background: none;
     border: 1px solid transparent;
     border-radius: 4px;
-    padding: 2px 8px;
+    padding: 2px var(--tm-space-sm, 8px);
     min-width: 2em;
     min-height: 2em;
     cursor: pointer;
@@ -146,7 +146,7 @@
     padding: 0 0.4em;
     border-radius: 3px 3px 3px 0;
     background: var(--rt-of);
-    color: #fff;
+    color: #fff; /* temper-ignore: --rt-of is the same in dark mode, and dark enough for white */
     font: 600 11px/1.5 system-ui, sans-serif;
     white-space: nowrap;
     pointer-events: none;
