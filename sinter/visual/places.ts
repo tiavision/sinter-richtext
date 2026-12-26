@@ -2,6 +2,7 @@
 // A letter on the screen is looked for in the markdown of its block, after the one before it; what is between them is
 // what markdown adds (a mark, the address of a link, a list's marker).
 import type { Node } from 'prosemirror-model';
+import { cellsOf } from './cells.js';
 
 /** Letters in a row: from `pos` in the document, and from `at` in the markdown. An empty line has the length 0. */
 interface Run { pos: number; at: number; length: number }
@@ -62,9 +63,18 @@ function runsOf(block: Node, text: string): Run[] {
     } else skip(START);
     if (n.type.name === 'heading') skip(HEADING);
     if (n.type.spec.code) skip(FENCE);
+    content(n, start);
+  };
+  const content = (n: Node, start: number, cellEnd?: number) => {
     if (!n.content.size) add(start, s, 0);
     n.forEach((c, offset, i) => {
       if (c.isText) letters(c.text!, start + offset);
+      else if (c.type.name === 'hard_break' && cellEnd !== undefined) {
+        const at = text.slice(s, cellEnd).search(/<br\s*\/?>/i);
+        if (at >= 0) s = text.indexOf('>', s + at) + 1;
+        // an empty line at the end, which is not in the markdown
+        if (i === n.childCount - 1) add(start + offset + 1, Math.min(s, cellEnd), 0);
+      }
       else if (c.type.name === 'hard_break') {
         const end = text.indexOf('\n', s);
         if (end >= 0) s = end + 1;
@@ -79,8 +89,22 @@ function runsOf(block: Node, text: string): Run[] {
       if (link && !(next && link.isInSet(next.marks))) skip(ADDRESS);
     });
   };
+  /** each row on a line of its own, below the first that of the dashes */
+  const table = (n: Node, start: number) => {
+    const lines = text.split('\n');
+    n.forEach((row, offset, i) => {
+      const y = i && i + 1, at = lines.slice(0, y).reduce((sum, l) => sum + l.length + 1, 0);
+      const cells = cellsOf(lines[y] ?? '');
+      row.forEach((c, inRow, x) => {
+        const end = lines[y]?.length ?? 0;
+        s = Math.min(text.length, at + (cells[x]?.from ?? end));
+        content(c, start + offset + 1 + inRow + 1, Math.min(text.length, at + (cells[x]?.to ?? end)));
+      });
+    });
+  };
   const walk = (n: Node, start: number, item: Node | null, firstOfItem: boolean) => {
-    if (n.isTextblock) line(n, start, item, firstOfItem);
+    if (n.type.name === 'table') table(n, start);
+    else if (n.isTextblock) line(n, start, item, firstOfItem);
     else n.forEach((c, offset, i) => walk(c, start + offset + 1, n.type.name === 'list_item' ? n : item, n.type.name === 'list_item' ? i === 0 : firstOfItem && i === 0));
   };
   walk(block, 0, null, false);

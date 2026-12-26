@@ -105,9 +105,9 @@ describe('what nobody touched', () => {
 });
 
 describe('a block that would not come back the same is its markdown', () => {
-  test('tables, HTML, definitions, links to them', () => {
+  test('HTML, definitions, links to them; a table is one', () => {
     const doc = new MarkdownText(s).open(PAGE);
-    expect(types(doc)).toEqual(['heading', 'paragraph', 'bullet_list', 'ordered_list', 'divider', 'quote', 'markdown', 'markdown', 'code_block', 'markdown', 'markdown']);
+    expect(types(doc)).toEqual(['heading', 'paragraph', 'bullet_list', 'ordered_list', 'divider', 'quote', 'table', 'markdown', 'code_block', 'markdown', 'markdown']);
     expect(doc.child(9).textContent).toBe('See [ref][r] and [[Page]], ![[file.png|300]].');
     expect(types(new MarkdownText(s).open('- a\n\n  [a]: /b\n\n> [c]: /d'))).toEqual(['markdown', 'markdown']);
   });

@@ -70,4 +70,41 @@ export interface RtText {
   tooLong: (over: number) => string;
   /** the box of a task: "Done" */
   done: string;
+  /** the button that makes a table, and the size of one, its heading counted: "Table", "4 × 3", "4 columns, 3 rows" */
+  table: string;
+  tableSize: (columns: number, rows: number) => string;
+  tableSizeOf: (columns: number, rows: number) => string;
+  /** the menus of a table's column and row: "Column", "Row" */
+  column: string;
+  row: string;
+  /** what they do: "Add column left", "Add column right", "Move left", "Move right" */
+  columnBefore: string;
+  columnAfter: string;
+  columnLeft: string;
+  columnRight: string;
+  /** "Align left", "Align center", "Align right" */
+  alignLeft: string;
+  alignCenter: string;
+  alignRight: string;
+  /** "Add row above", "Add row below", "Move up", "Move down" */
+  rowBefore: string;
+  rowAfter: string;
+  rowUp: string;
+  rowDown: string;
+  /** "Delete column", "Delete row", "Delete table" */
+  deleteColumn: string;
+  deleteRow: string;
+  deleteTable: string;
+  /** the buttons at the edges of a table: "Add a column", "Add a row" */
+  addColumn: string;
+  addRow: string;
+  /** the buttons below the text on a phone: "Previous cell", "Next cell" */
+  previousCell: string;
+  nextCell: string;
+  /** why a column, a row or the table cannot be moved or deleted now: "Alice is writing in this column" */
+  writingInColumn: (name: string) => string;
+  writingInRow: (name: string) => string;
+  writingInTable: (name: string) => string;
+  /** after a paste: "A merged cell was split. Its text is in the first of its cells." */
+  mergedCell: string;
 }

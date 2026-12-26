@@ -269,7 +269,7 @@ test('visual: shows the text as it will look, and an edit changes the markdown o
   await p.waitForSelector(`${TEXT} h1`);
   expect(await p.textContent(`${TEXT} h1`)).toBe('Fish & chips');
   expect(await p.$$eval(`${TEXT} li`, (l) => l.map((e) => e.textContent))).toEqual(['London', 'Lancashire']);
-  expect(await p.textContent(`${TEXT} pre[data-rt-markdown]`)).toContain('| Mossley | 1863 |');
+  expect(await p.$$eval(`${TEXT} td`, (l) => l.map((e) => e.textContent))).toEqual(['Town', 'Year', 'Mossley', '1863']);
   expect(await p.$eval(TEXT, (e) => [e.getAttribute('role'), e.getAttribute('aria-label')])).toEqual(['textbox', 'Post']);
   expect(await draft(p)).toBe(POST); // showing it wrote nothing
   await put(p, 'chips', false, `${TEXT} h1`);
@@ -277,10 +277,10 @@ test('visual: shows the text as it will look, and an edit changes the markdown o
   expect(await draft(p)).toBe(POST.replace('# Fish & chips', '# Fish & chips!'));
   await p.keyboard.press(`${MOD}+z`);
   expect(await draft(p)).toBe(POST);
-  // in the table's markdown
+  // in a cell: the table is written anew, and nothing else
   await put(p, '1863');
   await p.keyboard.type('?');
-  expect(await draft(p)).toBe(POST.replace('1863', '1863?'));
+  expect(await draft(p)).toBe(POST.replace('|---|---|', '| --- | --- |').replace('1863', '1863?'));
   await check();
 });
 
@@ -604,7 +604,8 @@ test('text: every word of both editors is the one the page gives', async () => {
   const sorted = (...all: string[]) => all.sort();
   const VISUAL = [...GLYPHS, ...BUTTONS, '―', 'Trennlinie', 'Text', 'Text: Formatierung', 'Art des Textes', 'Fließtext', 'Quelltextblock',
     'Überschrift 1', 'Überschrift 2', 'Überschrift 3', 'Überschrift 4', 'Als "Markdown"', 'Führt zu', 'Eine Adresse', 'Seite',
-    'Adresse', 'beispiel.de oder name@beispiel.de', 'Verweis setzen', 'Abbrechen', 'Erledigt'];
+    'Adresse', 'beispiel.de oder name@beispiel.de', 'Verweis setzen', 'Abbrechen', 'Erledigt',
+    '▦', 'Tabelle', 'Zeile', 'Spalte', '‹', 'Vorige Zelle', '›', 'Nächste Zelle'];
   expect(await words('#visual')).toEqual(sorted(...VISUAL));
   expect(await p.$eval('#visual pre', (pre) => getComputedStyle(pre, '::before').content)).toBe('"Als \\"Markdown\\""');
 
@@ -631,6 +632,114 @@ test('text: every word of both editors is the one the page gives', async () => {
   // one word given: the others stay English
   expect(await p.getAttribute('#one [data-rt-command=bold]', 'title')).toBe('Strong (Ctrl+B)');
   expect(await p.getAttribute('#one [data-rt-command=italic]', 'title')).toBe('Italic (Ctrl+I)');
+  await check();
+});
+
+const markdown = (p: Page) => p.textContent('#markdown');
+const LIST = 'Who brings what\n\n| Dish | Who | How many |\n| --- | --- | --- |\n| Salad | Mia | 2 |\n| Bread | Ben | 4 |\n';
+const cell = (row: number, col: number) => `#list tr:nth-child(${row}) > td:nth-child(${col})`;
+
+test('table: a size, words into its cells, a column and a row moved by their menus, one undo each', async () => {
+  const { page: p, check } = await open('visual.html');
+  await p.click('#list p');
+  await p.click('#list [data-rt-command=table]');
+  await p.hover('#list [data-rt-size="2 2"]');
+  expect((await p.textContent('#list .sizes p'))).toBe('2 × 2');
+  await p.keyboard.press('Escape');
+  expect(await p.isVisible('#list .pop')).toBe(false);
+  await p.click('#list [data-rt-command=table]');
+  await p.click('#list [data-rt-size="2 2"]');
+  await p.keyboard.type('Day');
+  await p.keyboard.press('Tab');
+  await p.keyboard.type('Meal');
+  for (let i = 0; i < 3; i++) await p.keyboard.press('Tab');
+  await p.keyboard.type('Fri');
+  await p.keyboard.press('Enter');
+  await p.keyboard.type('late');
+  expect(await markdown(p)).toBe(LIST.replace('what\n\n', 'what\n\n| Day | Meal |\n| --- | --- |\n|  |  |\n| Fri<br>late |  |\n\n'));
+  await p.click('#list .rt-table [data-rt-handle=column]');
+  await p.click('#list [data-rt-action=deleteTable]');
+  expect(await markdown(p)).toBe(LIST);
+
+  await p.click(cell(3, 2));
+  expect(await p.getAttribute('#list [data-rt-command=table]', 'aria-pressed')).toBe('true');
+  expect(await p.isDisabled('#list [data-rt-command=bulletList]')).toBe(true);
+  await p.click(`${cell(1, 2)} > [data-rt-handle=column]`);
+  // the first choice has the focus, and the keys go through them
+  await p.waitForFunction(() => document.activeElement?.getAttribute('data-rt-action') === 'columnBefore');
+  await p.keyboard.press('ArrowDown');
+  await p.keyboard.press('ArrowDown');
+  await p.keyboard.press('Enter');
+  const moved = LIST.replace('Dish | Who', 'Who | Dish').replace('Salad | Mia', 'Mia | Salad').replace('Bread | Ben', 'Ben | Bread');
+  expect(await markdown(p)).toBe(moved);
+  await p.click(`${cell(3, 1)} > [data-rt-handle=row]`);
+  expect(await p.getAttribute('#list [data-rt-action=rowDown]', 'aria-disabled')).toBe('true');
+  await p.click('#list [data-rt-action=rowUp]');
+  expect(await markdown(p)).toContain('| Ben | Bread | 4 |\n| Mia | Salad | 2 |');
+  await p.keyboard.press(`${MOD}+z`);
+  expect(await markdown(p)).toBe(moved);
+  await p.click('#list .rt-add[data-rt-grow=row]');
+  await p.keyboard.type('Zoe');
+  expect(await markdown(p)).toBe(`${moved.trimEnd()}\n| Zoe |  |  |\n`);
+  await check();
+});
+
+test('table: cells pasted from a spreadsheet, and text into one', async () => {
+  const { page: p, check } = await open('visual.html');
+  const paste = (d: Record<string, string>) => pasteInto(p, d, '#list .ProseMirror');
+  await p.click(cell(3, 3));
+  await paste({ 'text/html': '<table style="width: 9px"><tr><td colspan="2" style="text-align: right"><p>a</p><p>b</p></td></tr><tr><td>c</td><td>d</td></tr></table>', 'text/plain': 'x' });
+  expect(await markdown(p)).toBe('Who brings what\n\n| Dish | Who | How many |  |\n| --- | --- | --- | --- |\n| Salad | Mia | 2 |  |\n| Bread | Ben | a<br>b |  |\n|  |  | c | d |\n');
+  expect((await p.textContent('#list [role=status]'))!.trim()).toBe('A merged cell was split. Its text is in the first of its cells.');
+  await p.keyboard.type('!');
+  expect((await p.textContent('#list [role=status]'))!.trim()).toBe('');
+  await p.click('#list p');
+  await paste({ 'text/plain': 'A\tB\n1\t2' });
+  expect(await markdown(p)).toContain('Who brings what\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n| Dish');
+  await p.click(cell(2, 1));
+  await p.keyboard.press('End');
+  await paste({ 'text/plain': 'one\n\ntwo', 'text/html': '<p>one</p><h2>two</h2>' });
+  expect(await markdown(p)).toContain('| 1one<br>two | 2 |');
+  await check();
+});
+
+test('table: where somebody else writes nothing goes away, and one that came apart is put right', async () => {
+  const { page: p, check } = await open('visual.html');
+  await p.click('#alice');
+  await p.waitForSelector(`${cell(2, 2)} .rt-cursor`);
+  await p.click(`${cell(1, 2)} > [data-rt-handle=column]`);
+  await p.waitForSelector('#list .busy');
+  expect(await p.textContent('#list .busy')).toBe('Alice is writing in this column');
+  expect(await p.getAttribute('#list [data-rt-action=deleteColumn]', 'aria-disabled')).toBe('true');
+  expect(await p.getAttribute('#list [data-rt-action=columnAfter]', 'aria-disabled')).toBeNull();
+  await p.click('#list [data-rt-action=deleteColumn]', { force: true });
+  expect(await markdown(p)).toBe(LIST);
+  await p.keyboard.press('Escape');
+  await p.click('#apart');
+  expect(await markdown(p)).toContain('| --- | --- |\n');
+  expect(await p.$$eval('#list td', (l) => l.length)).toBe(9);
+  await p.waitForFunction((want) => document.querySelector('#markdown')!.textContent === want, LIST);
+  await check();
+});
+
+test('table: on a phone the menus are at the bottom', async () => {
+  const { page: p, check } = await open('visual.html');
+  await p.setViewportSize({ width: 380, height: 700 });
+  await p.click(cell(2, 1));
+  await p.waitForSelector('#list .cells:popover-open');
+  await p.click('#list [data-rt-cell="1"]');
+  await p.keyboard.type('!');
+  expect(await markdown(p)).toContain('| Salad | Mia! | 2 |');
+  await p.click('#list [data-rt-menu=column]');
+  await p.waitForSelector('#list .pop.sheet .item');
+  expect(await p.$eval('#list .pop', (e) => Math.round(innerHeight - e.getBoundingClientRect().bottom))).toBe(0);
+  await p.click('#list [data-rt-action=deleteColumn]');
+  expect(await markdown(p)).toContain('| Salad | 2 |');
+  await p.click('#list p');
+  expect(await p.isVisible('#list .cells')).toBe(false);
+  await p.click('#list [data-rt-command=table]');
+  expect(await p.$$eval('#list .rt-table:first-of-type td', (l) => l.length)).toBeGreaterThan(8);
+  expect(await markdown(p)).toContain('|  |  |  |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |\n');
   await check();
 });
 

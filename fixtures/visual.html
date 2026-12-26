@@ -35,10 +35,18 @@
     <pre id="sent" data-sn-text="sent"></pre>
   </form>
   <!-- Every word of both editors is the page's; and one that gives a single word keeps the others in English -->
-  <section id="words" lang="de" data-sn-state="{ draft: '- [ ] Fisch\n\n| Ort |\n|---|\n| Kiel |\n', source: '' }">
-    <rt-visual id="visual" data-sn-model="draft" data-sn-with="{ label: 'Text', text: words.editor('de'), layout: 'split', maxlength: 40, links: [{ value: 'page:1', label: 'Seite' }] }"></rt-visual>
+  <section id="words" lang="de" data-sn-state="{ draft: '- [ ] Fisch\n\n| Ort |\n|---|\n| Kiel |\n\n<div>\nx\n</div>\n', source: '' }">
+    <rt-visual id="visual" data-sn-model="draft" data-sn-with="{ label: 'Text', text: words.editor('de'), layout: 'split', maxlength: 60, links: [{ value: 'page:1', label: 'Seite' }] }"></rt-visual>
     <rt-editor id="source" data-sn-model="source" data-sn-with="{ label: 'Kommentar', text: words.editor('de') }"></rt-editor>
     <rt-visual id="one" data-sn-model="source" data-sn-with="{ label: 'One', text: { bold: 'Strong' } }"></rt-visual>
+  </section>
+  <!-- A text with a table, its markdown, and Alice, who writes in it -->
+  <section data-sn-state="{ draft: 'Who brings what\n\n| Dish | Who | How many |\n| --- | --- | --- |\n| Salad | Mia | 2 |\n| Bread | Ben | 4 |\n', alice: '' }">
+    <rt-visual id="list" data-sn-model="draft" data-sn-with="{ label: 'List', cursors: alice ? words.alice(draft, alice) : [] }"></rt-visual>
+    <pre id="markdown" data-sn-text="draft"></pre>
+    <button id="alice" type="button" data-sn-on-click="alice = alice ? '' : 'Mia'">Alice is there</button>
+    <!-- what is left when two take out a column each at the same time -->
+    <button id="apart" type="button" data-sn-on-click="draft = draft.replace('| --- | --- | --- |', '| --- | --- |')">Apart</button>
   </section>
 </body>
 </html>

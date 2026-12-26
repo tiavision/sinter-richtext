@@ -4,14 +4,16 @@
 import { Schema, type MarkSpec, type NodeSpec, type TagParseRule } from 'prosemirror-model';
 
 /** What a text may be formatted with. */
-export const FORMATS = ['heading', 'bold', 'italic', 'strikethrough', 'code', 'link', 'bulletList', 'orderedList', 'taskList', 'quote', 'codeBlock', 'divider', 'image'] as const;
+export const FORMATS = ['heading', 'bold', 'italic', 'strikethrough', 'code', 'link', 'bulletList', 'orderedList', 'taskList', 'quote', 'codeBlock', 'divider', 'image', 'table'] as const;
 export type RtFormat = (typeof FORMATS)[number];
 
 // `origin`: the block of the opened text a top-level node was read from (document.ts); null for what is new
 const origin = { origin: { default: null } };
 
+const span = (el: HTMLElement, name: string) => Math.min(100, Math.max(1, Math.trunc(+(el.getAttribute(name) ?? 1)) || 1));
+
 const nodes: Record<string, NodeSpec> = {
-  doc: { content: '(block | markdown)+' },
+  doc: { content: '(block | table | markdown)+' },
   paragraph: { group: 'block', content: 'inline*', attrs: origin, parseDOM: [{ tag: 'p' }], toDOM: () => ['p', 0] },
   heading: {
     group: 'block', content: '(text | image | raw)*', defining: true, attrs: { level: { default: 2 }, ...origin },
@@ -43,6 +45,19 @@ const nodes: Record<string, NodeSpec> = {
     parseDOM: [{ tag: 'pre[data-rt-markdown]', preserveWhitespace: 'full', priority: 60 }],
     toDOM: () => ['pre', { 'data-rt-markdown': '', spellcheck: 'false' }, 0],
   },
+  // rows of cells, the first of them the heading: on its own in the text, not in a list or a quote. The cells are one
+  // line of text each, whose breaks are `<br>` in markdown. `colspan` and `rowspan` are for prosemirror-tables: a cell
+  // that was pasted with one is split (table.ts)
+  table: { content: 'table_row+', tableRole: 'table', isolating: true, attrs: origin, parseDOM: [{ tag: 'table' }], toDOM: () => ['table', ['tbody', 0]] },
+  table_row: { content: 'table_cell+', tableRole: 'row', parseDOM: [{ tag: 'tr' }], toDOM: () => ['tr', 0] },
+  table_cell: {
+    content: 'inline*', tableRole: 'cell', isolating: true, attrs: { align: { default: null }, colspan: { default: 1 }, rowspan: { default: 1 }, colwidth: { default: null } },
+    parseDOM: ['td', 'th'].map((tag) => ({ tag, getAttrs: (el: HTMLElement) => ({
+      align: /^(?:left|center|right)$/.exec(el.getAttribute('align') ?? /(?:^|;)\s*text-align:\s*(\w+)/.exec(el.dataset.rtStyle ?? '')?.[1] ?? '')?.[0] ?? null,
+      colspan: span(el, 'colspan'), rowspan: span(el, 'rowspan'),
+    }) })),
+    toDOM: (n) => ['td', n.attrs.align ? { align: n.attrs.align as string } : {}, 0],
+  },
   text: { group: 'inline' },
   hard_break: { group: 'inline', inline: true, selectable: false, parseDOM: [{ tag: 'br' }], toDOM: () => ['br'], leafText: () => '\n' },
   image: {
@@ -61,7 +76,10 @@ const nodes: Record<string, NodeSpec> = {
  * Pasted HTML with its `style` attributes under another name: a strict CSP (`style-src 'self'`) drops and reports
  * them, and Google Docs says what is bold in nothing else.
  */
-export const pasted = (html: string): string => html.replace(/<[a-z][^<>]*>/gi, (tag) => tag.replace(/\sstyle\s*=/gi, ' data-rt-style='));
+export const pasted = (html: string): string => html
+  .replace(/<[a-z][^<>]*>/gi, (tag) => tag.replace(/\sstyle\s*=/gi, ' data-rt-style='))
+  // a cell is one text: its paragraphs are lines of that
+  .replace(/<t[dh]\b[^>]*>[^]*?<\/t[dh]\s*>/gi, (cell) => cell.replace(/<\/(?:p|div|li|h[1-6])\s*>\s*(?=<(?:p|div|li|h[1-6]|ul|ol)\b)/gi, '<br>').replace(/<\/?(?:p|div|li|h[1-6]|ul|ol)\b[^>]*>/gi, ''));
 const styled = (what: RegExp): TagParseRule => ({ tag: '[data-rt-style]', consuming: false, getAttrs: (el) => (what.test(el.dataset.rtStyle!) ? null : false) });
 
 const marks: Record<string, MarkSpec> = {
@@ -93,6 +111,7 @@ const marks: Record<string, MarkSpec> = {
 const NEEDS: Record<string, RtFormat[]> = {
   heading: ['heading'], quote: ['quote'], code_block: ['codeBlock'], divider: ['divider'], bullet_list: ['bulletList', 'taskList'], ordered_list: ['orderedList'],
   list_item: ['bulletList', 'taskList', 'orderedList'], image: ['image'], link: ['link'], bold: ['bold'], italic: ['italic'], strikethrough: ['strikethrough'], code: ['code'],
+  table: ['table'], table_row: ['table'], table_cell: ['table'],
 };
 
 /** The heading a new one of `level` becomes: the nearest of those the text may have. */
@@ -112,6 +131,7 @@ export function schemaFor(allow?: readonly RtFormat[] | null, levels?: readonly 
     if (kept.heading && levels?.length) {
       kept.heading = { ...kept.heading, levels, parseDOM: [1, 2, 3, 4, 5, 6].map((n) => ({ tag: `h${n}`, attrs: { level: nearest(levels, n) } })) };
     }
+    if (!kept.table) kept.doc = { content: '(block | markdown)+' };
     if (kept.heading && !kept.image) kept.heading = { ...kept.heading, content: '(text | raw)*' };
     made.set(key, (s = new Schema({ nodes: kept, marks: pick(marks) })));
   }

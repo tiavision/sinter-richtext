@@ -39,9 +39,17 @@ function block(n: Node, o: WriteOptions, nested: boolean): string {
       const fence = mark.repeat(longest + 1);
       return `${fence}${info}\n${text ? text + '\n' : ''}${fence}`;
     }
+    case 'table': return table(n, o);
     case 'quote': return children(n, o, false).split('\n').map((l) => (l ? '> ' + l : '>')).join('\n');
     default: return list(n, o, o.style);
   }
+}
+
+/** A table, its cells without spaces to line them up: those would move whenever somebody writes in one. */
+function table(n: Node, o: WriteOptions): string {
+  const rows = n.children.map((r) => `| ${r.children.map((c) => inline(c, o)).join(' | ')} |`);
+  const under = n.firstChild!.children.map((c) => ({ left: ':---', center: ':---:', right: '---:' })[c.attrs.align as string] ?? '---');
+  return [rows[0], `| ${under.join(' | ')} |`, ...rows.slice(1)].join('\n');
 }
 
 /** The blocks in a quote or an item, separated by a blank line, or by none where a tight list needs none. */
@@ -88,21 +96,20 @@ function list(n: Node, o: WriteOptions, style: Style): string {
 /** How much is escaped, and how marks are written. */
 interface Way { full: boolean; /** letters beside a mark as entities */ guard: boolean; italic: '*' | '_' }
 
-/** The text of a paragraph or a heading. */
+/** The text of a paragraph, a heading or a cell. */
 function inline(n: Node, o: WriteOptions): string {
   const kept = cache.get(n);
   const key = o.style.italic + (o.definitions ?? '');
   if (kept?.key === key) return kept.text;
   const own = o.style.italic, swap = own === '*' ? '_' : '*';
   const want = JSON.stringify(canon(n));
-  const heading = n.type.name === 'heading';
   let text: string | undefined;
   for (const way of [
     { full: false, guard: false, italic: own }, { full: false, guard: false, italic: swap }, { full: false, guard: true, italic: own }, { full: true, guard: false, italic: own },
     { full: true, guard: false, italic: swap }, { full: true, guard: true, italic: own }, { full: true, guard: true, italic: swap },
   ] satisfies Way[]) {
     const t = spans(n, way);
-    if (reads(n.type.schema, heading ? `# ${t}` : t, o.definitions) === want) { text = t; break; }
+    if (reads(n.type.schema, t, n.type.name, o.definitions) === want) { text = t; break; }
   }
   // nothing says it exactly (marks that begin and end in each other's middle): every word, with fewer marks
   for (const without of [['strikethrough'], ['italic'], ['italic', 'strikethrough'], ['bold', 'italic', 'strikethrough']]) {
@@ -110,7 +117,7 @@ function inline(n: Node, o: WriteOptions): string {
     const fewer = JSON.stringify(canon(n, without));
     for (const italic of [own, swap] as const) {
       const t = spans(n, { full: true, guard: true, italic }, without);
-      if (reads(n.type.schema, heading ? `# ${t}` : t, o.definitions) === fewer) { text = t; break; }
+      if (reads(n.type.schema, t, n.type.name, o.definitions) === fewer) { text = t; break; }
     }
   }
   text ??= spans(n, { full: true, guard: true, italic: own }, ['bold', 'italic', 'strikethrough']);
@@ -119,11 +126,14 @@ function inline(n: Node, o: WriteOptions): string {
 }
 const cache = new WeakMap<Node, { key: string; text: string }>();
 
-function reads(s: Schema, text: string, definitions = ''): string {
-  if (!text || text === '# ') return '[]';
+/** What `text` says, written as a line of the kind `kind` is. */
+function reads(s: Schema, line: string, kind: string, definitions = ''): string {
+  if (!line) return '[]';
+  const text = kind === 'heading' ? `# ${line}` : kind === 'table_cell' ? `| ${line} |\n| --- |` : line;
   try {
-    const [n, ...more] = readBlocks(s, definitions ? `${text}\n\n${definitions}` : text);
-    return !n || more.length || !n.isTextblock || (n.type.name === 'heading') !== text.startsWith('# ') ? '' : JSON.stringify(canon(n));
+    const [block, ...more] = readBlocks(s, definitions ? `${text}\n\n${definitions}` : text);
+    const n = kind === 'table_cell' && block?.type.name === 'table' && block.firstChild!.childCount === 1 ? block.firstChild!.firstChild! : block;
+    return !n || more.length || !n.isTextblock || (n.type.name === 'paragraph' ? kind !== 'paragraph' : n.type.name !== kind) ? '' : JSON.stringify(canon(n));
   } catch (e) {
     if (e instanceof Unsupported) return '';
     throw e;
@@ -222,6 +232,11 @@ function leavesOf(n: Node, without: readonly string[]): Leaf[] {
 const TIE: Record<string, number> = { link: 0, bold: 1, italic: 2, strikethrough: 3 };
 
 function spans(n: Node, way: Way, without: readonly string[] = []): string {
+  // a cell is on one line, and ends at a `|`, wherever that is
+  return n.type.name === 'table_cell' ? spell(n, way, without, true).replace(/\n/g, ' ').replace(/\|/g, '\\|') : spell(n, way, without, false);
+}
+
+function spell(n: Node, way: Way, without: readonly string[], cell: boolean): string {
   const leaves = leavesOf(n, without);
   let out = '';
   /** the marks that are open, outermost first */
@@ -279,7 +294,7 @@ function spans(n: Node, way: Way, without: readonly string[] = []): string {
       out += mark + pad + l.text + pad + mark;
       plain = false;
     } else if (l.text === '\r') {
-      out += '\\\n';
+      out += cell ? '<br>' : '\\\n';
       plain = false;
     } else {
       let text = l.text;
@@ -291,7 +306,7 @@ function spans(n: Node, way: Way, without: readonly string[] = []): string {
       const next = leaves[i + 1];
       // what follows, as far as an escape depends on it
       const after = !next ? '' : next.marks.some((m) => m.type.name === 'link' && !m.isInSet(l.marks)) ? '[' : next.code ? '`' : next.node ? (next.node.type.name === 'image' ? '!' : '<') : next.text;
-      out += head + escape(text, way, head ? ';' : out, after, inLink());
+      out += head + escape(text, way, head ? ';' : cell && !out ? '| ' : out, after, inLink());
       plain = true;
     }
     guardNext = false;

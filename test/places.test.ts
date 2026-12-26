@@ -35,6 +35,7 @@ test.each([
   ['```js\nlet js = 1;\n```\n\njs', 'js', '```js\nlet |js = 1;\n```\n\njs'],
   ['1 \\* 2 * 3', '3', '1 \\* 2 * |3'],
   ['| a | b |\n|---|---|\n| c | d |\n\nend', 'd', '| a | b |\n|---|---|\n| c | |d |\n\nend'],
+  ['| a \\| b | same |\n|---|---|\n| same |  |\n| x<br>y |', 'y', '| a \\| b | same |\n|---|---|\n| same |  |\n| x<br>|y |'],
   ['same\n\nsame\n\nsame end', 'end', 'same\n\nsame\n\nsame |end'],
   ['😀 smile 😀 more', 'more', '😀 smile 😀 |more'],
   ['one  \ntwo', 'two', 'one  \n|two'],

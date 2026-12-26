@@ -60,7 +60,7 @@ sinter's build puts it in the `vendor` chunk that every page loads. A chunk of i
 | `label` | The accessible name of the text. Required. |
 | `mode` / `mode` | `'visual'` (the default) or `'markdown'`: what it starts with. The event of the same name says what the writer switched to, for an app that remembers it. |
 | `fixed` | No button for the markdown. |
-| `allow` | The formats a text may have, of `heading`, `bold`, `italic`, `strikethrough`, `code`, `link`, `bulletList`, `orderedList`, `taskList`, `quote`, `codeBlock`, `divider`, `image` (the type `RtFormat`). Buttons, keys and pastes know no others. All of them without it. |
+| `allow` | The formats a text may have, of `heading`, `bold`, `italic`, `strikethrough`, `code`, `link`, `bulletList`, `orderedList`, `taskList`, `quote`, `codeBlock`, `divider`, `image`, `table` (the type `RtFormat`). Buttons, keys and pastes know no others. All of them without it. |
 | `levels` | The headings a writer can make, such as `[2, 3]`: the ones offered, and what `# ` and a paste become. A text that has others keeps them. Without it 1 to 4 are offered. |
 | `links` | Places a link can lead to (`{ value, label }[]`, the type `RtLink`), offered beside an address of one's own. |
 | `complete` | Links lead to complete addresses only (`https:`, `mailto:`, `tel:`; `example.com` becomes `https://example.com`) or to one of `links`. |
@@ -71,7 +71,7 @@ sinter's build puts it in the `vendor` chunk that every page loads. A chunk of i
 | slot `toolbar` | Replaces the buttons. An element with `data-rt-command="…"` runs that command and gets `aria-pressed`. A `<select data-rt-command="style">` with the values `p`, `1` to `6` and `code` says what the line is, and changes it. |
 
 The commands are `bold`, `italic`, `strikethrough`, `code`, `link`, `bulletList`, `orderedList`, `taskList`, `quote`,
-`codeBlock`, `divider` and `style`. The keys are Ctrl/⌘ with B, I, E (code), K (link), Z and Shift+Z or Y; Enter and Tab work in lists as
+`codeBlock`, `divider`, `table` and `style`. The keys are Ctrl/⌘ with B, I, E (code), K (link), Z and Shift+Z or Y; Enter and Tab work in lists as
 in `<rt-editor>`. Typing `# `, `- `, `1. `, `[ ] `, `> ` or three backticks at the start of a line makes what it says, and Backspace
 at the start of the line takes it back. An address pasted over selected words links them.
 
@@ -80,13 +80,33 @@ text (the browser's without it). The library's styles are in the layer `sinter-l
 elements in a layer of its own (temper), put that layer first (`@layer tm, sinter-lib;` before any other CSS).
 On a page with temper, the small gaps in both editors are its `--tm-space-xs` and `--tm-space-sm`.
 
+### Tables
+
+The button for a table asks for its size (on a phone it makes one of three by three), and the cells are typed into. Tab goes to
+the next cell, in a new row after the last, and Enter starts a new line in the cell, which is a `<br>` in the markdown. The
+handles over the columns and beside the rows open menus to add, move, align and delete them; the buttons at the edges add
+one more. Where there is little room, or a finger, the menus are opened from a bar at the bottom of the screen, which has
+buttons to the next cell and the one before, too. (`data-rt-command="table"` is the button in a toolbar of one's own.)
+
+- A table is what markdown says of one: its first row is the heading, each cell is one text with its formats, links and
+  pictures, and a column is aligned as a whole. It stands on its own in the text, not in a list or a quote.
+- Cells pasted from a spreadsheet fill the ones from the cursor on, and the table grows as needed; outside a table they make
+  a new one. A merged cell is split, its text in the first of its cells, and a message says so.
+- While somebody else's cursor (`cursors`) is in a column or a row, that cannot be moved or deleted, and its menu says who
+  is there.
+- Two who change the columns of one table at the same moment can leave a table whose rows no longer fit together, which is
+  none in markdown. It is shown with all of its text in cells, and written so a moment later.
+
+`--rt-accent` and `--rt-on-accent` are the color of the cell one writes in and its handles, and of what is on it;
+`--rt-surface` is the background of the menus.
+
 ### What is saved
 
 - Each block of the text (a paragraph, a list, a table) keeps the markdown it came from. Only an edited one is written
   anew, in the markers it had; every other stays as it is, with the blank lines between them. Opening a text and
   leaving it changes nothing.
 - A block is shown as it looks only when writing it and reading it back gives the same. One that would not come
-  back (a table, HTML, a link to a definition elsewhere in the text) is shown as its markdown in a box, and edited there.
+  back (HTML, a table in a list, a link to a definition elsewhere in the text) is shown as its markdown in a box, and edited there.
 - `[[Page]]` and `![[file]]` are saved as they are typed, for apps that give them a meaning.
 - Marks that overlap in a way markdown cannot say lose one of them, never a letter.
 
