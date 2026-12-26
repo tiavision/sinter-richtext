@@ -29,7 +29,7 @@
     a <select data-rt-command="style"> with the values p, 1 to 6 and code says what the line is.
 -->
 <template data-sn-props="{ value: string; label: string; mode?: 'visual' | 'markdown'; fixed?: boolean; allow?: RtFormat[]; levels?: number[]; links?: RtLink[]; complete?: boolean; layout?: 'tabs' | 'split'; placeholder?: string; rows?: number; required?: boolean; disabled?: boolean; maxlength?: number; describedby?: string; invalid?: boolean; text?: Partial<RtText>; cursors?: RtCursor[] }" data-sn-emits="{ change: string; cursor: RtPlace | null; mode: 'visual' | 'markdown' }">
-  <div class="rv" data-rt-editor data-sn-state="{ chosen: '', linking: false, inLink: false, to: '', href: '', wrong: false, over: 0, merged: false, menu: '', menuOf: '', items: [], busy: '', sheet: false, columns: 0, rows: 0, squares: [] }">
+  <div class="rv" data-rt-editor data-sn-state="{ chosen: '', linking: false, inLink: false, to: '', href: '', wrong: false, over: 0, merged: false, menu: '', menuOf: '', items: [], busy: '', sheet: false, wide: 0, high: 0, squares: [] }">
     <div class="field" data-sn-show="(chosen || mode) !== 'markdown'" data-sn-class="{ off: disabled }">
       <div class="bar">
         <div class="tools" role="toolbar" data-sn-attr="{ 'aria-label': text?.formattingOf ? text.formattingOf(label) : label + ': formatting' }" data-sn-ref="toolbar">
@@ -95,10 +95,10 @@
           <div class="sizes">
             <div class="grid">
               <template data-sn-for="q in squares" data-sn-key="q.key">
-                <button type="button" data-sn-class="{ on: q.column <= columns && q.row <= rows }" data-sn-attr="{ 'data-rt-size': q.key, 'aria-label': q.name, tabindex: q.column === columns && q.row === rows ? 0 : -1 }"></button>
+                <button type="button" data-sn-class="{ on: q.column <= wide && q.row <= high }" data-sn-attr="{ 'data-rt-size': q.key, 'aria-label': q.name, tabindex: q.column === wide && q.row === high ? 0 : -1 }"></button>
               </template>
             </div>
-            <p data-sn-text="text?.tableSize ? text.tableSize(columns, rows) : columns + ' × ' + rows"></p>
+            <p data-sn-text="text?.tableSize ? text.tableSize(wide, high) : wide + ' × ' + high"></p>
           </div>
         </template>
         <template data-sn-for="i in items" data-sn-key="i.action">
@@ -255,7 +255,7 @@
   .sizes { display: grid; gap: 4px; }
   .sizes p { text-align: center; }
   .grid { display: grid; grid-template-columns: repeat(6, 24px); gap: 3px; justify-content: center; }
-  .grid button { width: 24px; height: 24px; min-width: 0; min-height: 0; padding: 0; border: 1px solid var(--rt-line); border-radius: 3px; background: none; cursor: pointer; }
+  .grid button { width: 24px; height: 24px; min-width: 0; min-height: 0; padding: 0; color: inherit; border: 1px solid var(--rt-line); border-radius: 3px; background: none; cursor: pointer; }
   .grid .on { background: color-mix(in srgb, var(--rt-accent, Highlight) 35%, transparent); border-color: var(--rt-accent, Highlight); }
   /* at the bottom of a phone, above its keyboard */
   .pop.sheet, .cells { inset: auto 0 var(--rt-keyboard, 0px) 0; width: auto; max-width: none; border-radius: 12px 12px 0 0; padding-bottom: calc(6px + env(safe-area-inset-bottom, 0px)); }

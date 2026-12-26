@@ -42,7 +42,7 @@
   </section>
   <!-- A text with a table, its markdown, and Alice, who writes in it -->
   <section data-sn-state="{ draft: 'Who brings what\n\n| Dish | Who | How many |\n| --- | --- | --- |\n| Salad | Mia | 2 |\n| Bread | Ben | 4 |\n', alice: '' }">
-    <rt-visual id="list" data-sn-model="draft" data-sn-with="{ label: 'List', cursors: alice ? words.alice(draft, alice) : [] }"></rt-visual>
+    <rt-visual id="list" data-sn-model="draft" data-sn-with="{ label: 'List', rows: 14, cursors: alice ? words.alice(draft, alice) : [] }"></rt-visual>
     <pre id="markdown" data-sn-text="draft"></pre>
     <button id="alice" type="button" data-sn-on-click="alice = alice ? '' : 'Mia'">Alice is there</button>
     <!-- what is left when two take out a column each at the same time -->

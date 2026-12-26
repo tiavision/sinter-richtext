@@ -400,7 +400,7 @@ export class RtVisual extends RtVisualComponent {
     pop.addEventListener('keydown', (e) => this.#menuKey(e), { signal });
     const size = (e: Event) => {
       const at = (e.target as Element).closest<HTMLElement>('[data-rt-size]')?.dataset.rtSize!.split(' ').map(Number);
-      if (at) [this.state.columns, this.state.rows] = [at[0]!, at[1]!];
+      if (at) [this.state.wide, this.state.high] = [at[0]!, at[1]!];
     };
     pop.addEventListener('pointerover', size, { signal });
     pop.addEventListener('focusin', size, { signal });
@@ -459,7 +459,7 @@ export class RtVisual extends RtVisualComponent {
       const column = i % 6 + 1, row = Math.floor(i / 6) + 1;
       return { key: `${column} ${row}`, column, row, name: text?.tableSizeOf?.(column, row) ?? `${column} ${column === 1 ? 'column' : 'columns'}, ${row} ${row === 1 ? 'row' : 'rows'}` };
     });
-    [this.state.columns, this.state.rows] = [3, 3];
+    [this.state.wide, this.state.high] = [3, 3];
     this.state.items = [];
     this.#showMenu('size', text?.table ?? 'Table', this.refs.toolbar.querySelector<HTMLElement>('[data-rt-command="table"]')!);
   }
