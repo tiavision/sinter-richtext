@@ -4,10 +4,12 @@ import { baseKeymap, chainCommands, exitCode } from 'prosemirror-commands';
 import { gapCursor } from 'prosemirror-gapcursor';
 import { history, redo, undo } from 'prosemirror-history';
 import { keymap } from 'prosemirror-keymap';
-import type { Node, Schema } from 'prosemirror-model';
+import { Fragment, Slice, type Node, type Schema } from 'prosemirror-model';
 import { liftListItem, sinkListItem, splitListItem } from 'prosemirror-schema-list';
-import { EditorState, type Command } from 'prosemirror-state';
+import { EditorState, TextSelection, type Command } from 'prosemirror-state';
+import { handlePaste as pasteCells, tableEditing } from 'prosemirror-tables';
 import { EditorView, type NodeView } from 'prosemirror-view';
+import type { RtMenuItem } from '../menu.js';
 import { Moves } from '../flag.js';
 import type { RtInsert } from '../insert.js';
 import type { RtPlace } from '../sinter.types.js';
@@ -18,6 +20,8 @@ import { MarkdownText } from '../visual/document.js';
 import { others } from '../visual/others.js';
 import { readBlocks, Unsupported } from '../visual/read.js';
 import { levelOf, pasted, schemaFor } from '../visual/schema.js';
+import { breakCell, busy, can, cellAt, cellPos, cellText, change, grow, insertTable, intoCell, kept, nextCell, onlyTable, readCells, tableOf, tables, unmerge, type TableAction } from '../visual/table.js';
+import { CellView, TableView, type TableWords } from '../visual/views.js';
 import { RtVisualComponent } from './rt-visual.html';
 
 export class RtVisual extends RtVisualComponent {
@@ -32,6 +36,10 @@ export class RtVisual extends RtVisualComponent {
   /** the others as last drawn, and the text they were drawn in */
   #drawn: unknown[] = [];
   #moves = new Moves();
+  /** the timer that writes a table that came apart anew */
+  #mend: ReturnType<typeof setTimeout> | undefined;
+  /** a paste is being put in: what it says of merged cells stays till the next edit */
+  #pasting = false;
   /** where the writer is, as last said */
   #place = 'null';
 
@@ -54,15 +62,43 @@ export class RtVisual extends RtVisualComponent {
           ...(required ? { 'aria-required': 'true' } : {}), ...(disabled ? { 'aria-disabled': 'true' } : {}),
         };
       },
-      nodeViews: { list_item: (node, view, pos) => new Item(node, view, pos as () => number | undefined, this.props.text?.done ?? 'Done') },
+      nodeViews: {
+        list_item: (node, view, pos) => new Item(node, view, pos as () => number | undefined, this.props.text?.done ?? 'Done'),
+        table: (node) => new TableView(node, this.#words()),
+        table_cell: (node) => new CellView(node, this.#words()),
+      },
       dispatchTransaction: (tr) => {
         this.#view.updateState(this.#view.state.apply(tr));
-        if (tr.docChanged && !tr.getMeta('value')) this.#send();
+        if (tr.docChanged && !tr.getMeta('value')) {
+          if (this.state.merged && !this.#pasting) this.state.merged = false;
+          this.#send();
+        }
         this.#follow();
         this.#say();
       },
       transformPastedHTML: pasted,
-      handlePaste: (_, event) => this.#pasteAddress(event.clipboardData?.getData('text/plain') ?? ''),
+      transformPasted: (slice, view) => {
+        if (!this.#schema.nodes.table) return slice;
+        const whole = unmerge(slice);
+        if (whole.split) this.#merged();
+        // one cell is its text
+        const only = onlyTable(whole.slice), one = only?.childCount === 1 && only.firstChild!.childCount === 1 ? only.firstChild!.firstChild! : undefined;
+        if (one) return new Slice(one.content, 0, 0);
+        return cellAt(view.state) ? intoCell(whole.slice, this.#schema) : whole.slice;
+      },
+      clipboardTextSerializer: (slice) => cellText(slice) ?? slice.content.textBetween(0, slice.content.size, '\n\n', (n) => n.type.spec.leafText?.(n) ?? ''),
+      handlePaste: (view, event, slice) => {
+        const { clipboardData } = event, text = clipboardData?.getData('text/plain') ?? '';
+        if (this.#pasteAddress(text)) return true;
+        const { table } = this.#schema.nodes;
+        if (!table || view.state.selection.$from.parent.type.spec.code) return false;
+        // a spreadsheet that gives nothing but text
+        const rows = !clipboardData?.getData('text/html') && text.includes('\t') ? readCells(text) : [];
+        const own = rows.length > 1 || (rows.length && cellAt(view.state)) ? tableOf(this.#schema, rows) : onlyTable(slice);
+        if (!own) return false;
+        if (cellAt(view.state)) return pasteCells(view, event, new Slice(Fragment.from(own), 0, 0));
+        return insertNodes([own], true)(view.state, view.dispatch, view);
+      },
     });
     this.#follow();
     this.#draw();
@@ -71,17 +107,19 @@ export class RtVisual extends RtVisualComponent {
 
     this.root.addEventListener('mousedown', (e) => {
       // a button leaves the selection in the text
-      if ((e.target as Element).closest('button[data-rt-command]')) e.preventDefault();
+      if ((e.target as Element).closest('button:is([data-rt-command], [data-rt-handle], [data-rt-grow], [data-rt-cell], [data-rt-menu], [data-rt-action])')) e.preventDefault();
     }, { signal });
     this.root.addEventListener('click', (e) => {
-      const el = (e.target as Element).closest<HTMLElement>('[data-rt-command], [data-rt-link], [data-rt-mode]');
+      const el = (e.target as Element).closest<HTMLElement>('[data-rt-command], [data-rt-link], [data-rt-mode], [data-rt-handle], [data-rt-grow], [data-rt-cell], [data-rt-menu], [data-rt-action], [data-rt-size]');
       if (!el || !this.root.contains(el) || (el as HTMLButtonElement).disabled) return;
       if (el.dataset.rtMode) this.#show(el.dataset.rtMode as 'visual' | 'markdown');
       else if (this.refs.toolbar.contains(el) && el.tagName !== 'SELECT') this.#press(el.dataset.rtCommand!);
       else if (el.dataset.rtLink === 'set') this.#setLink();
       else if (el.dataset.rtLink === 'remove') { this.#run(unlink); this.#closeLink(); }
       else if (el.dataset.rtLink === 'cancel') this.#closeLink();
+      else this.#inTable(el);
     }, { signal });
+    this.#menus(signal);
     this.root.addEventListener('change', (e) => {
       // only the text is a `change` of this component: not its fields', and the markdown's is sent on as its own
       if (e.target === this.root) return;
@@ -98,9 +136,13 @@ export class RtVisual extends RtVisualComponent {
       e.preventDefault();
     }, { signal });
     check.addEventListener('focus', () => this.#view.focus(), { signal });
-    host.addEventListener('focusin', () => this.#say(), { signal });
+    host.addEventListener('focusin', () => { this.#say(); this.#cells(); }, { signal });
     // to a button of the bar is not away
-    this.root.addEventListener('focusout', (e) => this.root.contains(e.relatedTarget as globalThis.Node | null) || this.#say(true), { signal });
+    this.root.addEventListener('focusout', (e) => {
+      if (this.root.contains(e.relatedTarget as globalThis.Node | null)) return;
+      this.#say(true);
+      this.#cells(true);
+    }, { signal });
     host.addEventListener('compositionend', () => setTimeout(() => this.#late && this.#take()), { signal });
     this.root.addEventListener('rt-insert', (e) => {
       if (e.target !== this.root || this.#mode === 'markdown') return;
@@ -127,6 +169,7 @@ export class RtVisual extends RtVisualComponent {
   #name() {
     const { text } = this.props;
     for (const box of this.refs.host.querySelectorAll('.box')) box.setAttribute('aria-label', text?.done ?? 'Done');
+    this.#nameTables();
     // set here, as a strict CSP refuses a style attribute
     if (text?.markdown) this.refs.host.style.setProperty('--rt-markdown', JSON.stringify(text.markdown));
     else this.refs.host.style.removeProperty('--rt-markdown');
@@ -134,6 +177,7 @@ export class RtVisual extends RtVisualComponent {
 
   disconnected() {
     this.#stop.abort();
+    clearTimeout(this.#mend);
     this.#view.destroy();
   }
 
@@ -156,7 +200,7 @@ export class RtVisual extends RtVisualComponent {
       const at = listAt(state.selection.$from);
       return !!at && splitListItem(li!, { checked: at.item.attrs.checked === null ? null : false })(state, dispatch);
     };
-    return EditorState.create({
+    const fresh = EditorState.create({
       doc: this.#text.open(value),
       plugins: [
         rules(s, !!this.props.complete),
@@ -165,17 +209,21 @@ export class RtVisual extends RtVisualComponent {
           'Mod-z': undo, 'Mod-y': redo, 'Shift-Mod-z': redo,
           'Mod-b': mark(s, 'bold'), 'Mod-i': mark(s, 'italic'), 'Mod-e': mark(s, 'code'),
           'Mod-k': () => !!s.marks.link && (this.#openLink(), true),
-          Enter: chainCommands(replaceBlocks, leaveCode, ...(li ? [split] : [])),
-          'Shift-Enter': chainCommands(exitCode, newLine),
+          Enter: chainCommands(breakCell, replaceBlocks, leaveCode, ...(li ? [split] : [])),
+          'Shift-Enter': chainCommands(breakCell, exitCode, newLine),
           Backspace: plainAtStart,
-          ...(li ? { Tab: sinkListItem(li), 'Shift-Tab': liftListItem(li) } : {}),
+          Tab: chainCommands(nextCell(1), ...(li ? [sinkListItem(li)] : [])), 'Shift-Tab': chainCommands(nextCell(-1), ...(li ? [liftListItem(li)] : [])),
         }),
         keymap(baseKeymap),
         gapCursor(),
         tidy(),
+        ...(s.nodes.table ? [tableEditing({ allowTableNodeSelection: true }), tables()] : []),
         others,
       ],
     });
+    // a line after a table to write in, which is not in the markdown
+    const more = s.nodes.table && kept(fresh);
+    return more ? fresh.apply(more.setMeta('addToHistory', false)) : fresh;
   }
 
   /** The value set from outside, into the text on the screen: the blocks that differ, and nothing to undo. */
@@ -192,6 +240,9 @@ export class RtVisual extends RtVisualComponent {
     if (tr.docChanged) this.#view.dispatch(tr.setStoredMarks(state.storedMarks).setMeta('value', true).setMeta('addToHistory', false));
     this.#text.is(this.#view.state.doc, value);
     this.#follow();
+    clearTimeout(this.#mend);
+    // two who changed a table at once: one of them puts it right, whoever comes first
+    if (this.#text.apart && !this.props.disabled) this.#mend = setTimeout(() => this.#send(this.#text.mended(this.#view.state.doc)), 400 + Math.random() * 2000);
   }
 
   /** The others, where they are in the text. */
@@ -225,8 +276,7 @@ export class RtVisual extends RtVisualComponent {
     this.emit('cursor', place);
   }
 
-  #send() {
-    const text = this.#text.save(this.#view.state.doc);
+  #send(text = this.#text.save(this.#view.state.doc)) {
     if (text === this.#value) return;
     // a value that waits for the end of a word being composed has what somebody else wrote: this edit goes into it
     const all = this.#late ? mergeText(this.#value, text, this.props.value).text : text;
@@ -267,6 +317,11 @@ export class RtVisual extends RtVisualComponent {
       if (name === 'style') (el as HTMLSelectElement).value = style;
       else if (name !== 'divider') el.setAttribute('aria-pressed', String(on.has(name) || name === `h${style}`));
     }
+    // what a cell cannot be or have in it
+    for (const name of ['style', 'bulletList', 'orderedList', 'taskList', 'quote', 'codeBlock', 'heading']) {
+      this.refs.toolbar.querySelector(`[data-rt-command="${name}"]`)?.toggleAttribute('disabled', on.has('table'));
+    }
+    this.#cells();
     if (this.state.inLink !== on.has('link')) this.state.inLink = on.has('link');
     const { doc } = state;
     this.refs.host.toggleAttribute('data-empty', doc.childCount === 1 && doc.firstChild!.type.name === 'paragraph' && !doc.firstChild!.content.size);
@@ -282,6 +337,7 @@ export class RtVisual extends RtVisualComponent {
     else if (name === 'quote') this.#run(toggleQuote(s));
     else if (name === 'codeBlock') this.#run(setStyle(s, styleAt(this.#view.state) === 'code' ? 'p' : 'code'));
     else if (name === 'divider') this.#run(insertDivider(s));
+    else if (name === 'table') this.#newTable();
     else if (name === 'undo' || name === 'redo') this.#run(name === 'undo' ? undo : redo);
     else if (name === 'link') this.#openLink();
   }
@@ -304,6 +360,178 @@ export class RtVisual extends RtVisualComponent {
       return true;
     }
     return insertNodes(nodes, block)(state, this.#view.dispatch, this.#view);
+  }
+
+  // Tables ---------------------------------------------------------------------------------------------------------
+
+  #words(): TableWords {
+    const { text } = this.props;
+    return { column: text?.column ?? 'Column', row: text?.row ?? 'Row', addColumn: text?.addColumn ?? 'Add a column', addRow: text?.addRow ?? 'Add a row' };
+  }
+
+  #nameTables() {
+    const words = this.#words();
+    for (const b of this.refs.host.querySelectorAll<HTMLElement>('.rt-handle, .rt-add')) {
+      const name = b.dataset.rtHandle ? words[b.dataset.rtHandle as 'column' | 'row'] : b.dataset.rtGrow === 'row' ? words.addRow : words.addColumn;
+      if (b.title === name) continue;
+      b.title = name;
+      b.setAttribute('aria-label', name);
+      if (b.dataset.label) b.dataset.label = name;
+    }
+  }
+
+  /** Whether there is little room, or a finger: the menus are at the bottom then. */
+  get #small(): boolean {
+    return !!globalThis.matchMedia?.('(pointer: coarse), (max-width: 40rem)').matches;
+  }
+
+  /** A merged cell came in a paste, which is put in now. */
+  #merged() {
+    this.state.merged = true;
+    this.#pasting = true;
+    setTimeout(() => { this.#pasting = false; });
+  }
+
+  #menus(signal: AbortSignal) {
+    const { pop, cells } = this.refs;
+    pop.addEventListener('toggle', (e) => {
+      if ((e as ToggleEvent).newState === 'closed') this.#closeMenu();
+    }, { signal });
+    pop.addEventListener('keydown', (e) => this.#menuKey(e), { signal });
+    const size = (e: Event) => {
+      const at = (e.target as Element).closest<HTMLElement>('[data-rt-size]')?.dataset.rtSize!.split(' ').map(Number);
+      if (at) [this.state.columns, this.state.rows] = [at[0]!, at[1]!];
+    };
+    pop.addEventListener('pointerover', size, { signal });
+    pop.addEventListener('focusin', size, { signal });
+    // a phone's keyboard lies over the page
+    const seen = globalThis.visualViewport;
+    const above = () => {
+      const under = `${Math.max(0, Math.round(innerHeight - seen!.height - seen!.offsetTop))}px`;
+      for (const el of [pop, cells]) el.style.setProperty('--rt-keyboard', under);
+    };
+    seen?.addEventListener('resize', above, { signal });
+    seen?.addEventListener('scroll', above, { signal });
+  }
+
+  /** The buttons for a finger, while the writer is in a table. */
+  #cells(away = false) {
+    const { cells } = this.refs;
+    const on = !away && this.#small && !this.props.disabled && this.#mode === 'visual' && !!cellAt(this.#view.state) && this.root.contains(document.activeElement);
+    if ('showPopover' in cells && cells.matches(':popover-open') !== on) cells.togglePopover(on);
+  }
+
+  /** A button of a table was pressed: at its edge, over a column, beside a row, or in a menu. */
+  #inTable(el: HTMLElement) {
+    if (this.props.disabled) return;
+    const { rtHandle, rtGrow, rtCell, rtMenu, rtAction, rtSize } = el.dataset;
+    if (rtHandle) {
+      // the cursor goes to that column, or that row
+      const pos = this.#view.posAtDOM(el.parentElement!.lastElementChild!, 0);
+      const { state } = this.#view, there = cellAt(state, pos)!, here = cellAt(state);
+      const same = here?.pos === there.pos ? here : { row: 0, col: 0 };
+      const [row, col] = rtHandle === 'column' ? [same.row, there.col] : [there.row, same.col];
+      if (here?.pos !== there.pos || here.row !== row || here.col !== col) {
+        const at = cellPos(there.table, there.pos, row, col) + 1;
+        this.#run((s, d) => { d?.(s.tr.setSelection(TextSelection.create(s.doc, at + there.table.child(row).child(col).content.size))); return true; });
+      }
+      this.#openMenu(rtHandle as 'column' | 'row', el);
+    } else if (rtGrow) this.#run(grow(this.#view.posAtDOM(el.parentElement!.querySelector('tbody')!, 0) - 1, rtGrow as 'column' | 'row'));
+    else if (rtCell) this.#run(nextCell(+rtCell as 1 | -1));
+    else if (rtMenu) this.#openMenu(rtMenu as 'column' | 'row', el);
+    else if (rtAction && !el.ariaDisabled) {
+      this.#closeMenu();
+      this.#run(change(rtAction as TableAction));
+    } else if (rtSize) {
+      const [cols, rows] = rtSize.split(' ').map(Number);
+      this.#closeMenu();
+      this.#run(insertTable(cols!, rows!));
+    }
+  }
+
+  /** The button that makes a table: which size, or a small one where there is no room to choose. */
+  #newTable() {
+    if (this.props.disabled || !this.#schema.nodes.table) return;
+    const { text } = this.props;
+    if (this.#small || !this.refs.pop.showPopover) { this.#run(insertTable(3, 3)); return; }
+    if (this.state.menu) { this.#closeMenu(); return; }
+    this.state.squares = Array.from({ length: 30 }, (_, i) => {
+      const column = i % 6 + 1, row = Math.floor(i / 6) + 1;
+      return { key: `${column} ${row}`, column, row, name: text?.tableSizeOf?.(column, row) ?? `${column} ${column === 1 ? 'column' : 'columns'}, ${row} ${row === 1 ? 'row' : 'rows'}` };
+    });
+    [this.state.columns, this.state.rows] = [3, 3];
+    this.state.items = [];
+    this.#showMenu('size', text?.table ?? 'Table', this.refs.toolbar.querySelector<HTMLElement>('[data-rt-command="table"]')!);
+  }
+
+  #openMenu(kind: 'column' | 'row', from: HTMLElement) {
+    const { state } = this.#view, at = cellAt(state), text = this.props.text;
+    if (!at) return;
+    const align = at.table.firstChild!.child(at.col).attrs.align as string | null;
+    const all: Array<[TableAction, string, boolean?]> = kind === 'column' ? [
+      ['columnBefore', text?.columnBefore ?? 'Add column left'], ['columnAfter', text?.columnAfter ?? 'Add column right'],
+      ['columnLeft', text?.columnLeft ?? 'Move left'], ['columnRight', text?.columnRight ?? 'Move right'],
+      ['alignLeft', text?.alignLeft ?? 'Align left', !align || align === 'left'], ['alignCenter', text?.alignCenter ?? 'Align center', align === 'center'], ['alignRight', text?.alignRight ?? 'Align right', align === 'right'],
+      ['deleteColumn', text?.deleteColumn ?? 'Delete column'], ['deleteTable', text?.deleteTable ?? 'Delete table'],
+    ] : [
+      ['rowBefore', text?.rowBefore ?? 'Add row above'], ['rowAfter', text?.rowAfter ?? 'Add row below'], ['rowUp', text?.rowUp ?? 'Move up'], ['rowDown', text?.rowDown ?? 'Move down'],
+      ['deleteRow', text?.deleteRow ?? 'Delete row'], ['deleteTable', text?.deleteTable ?? 'Delete table'],
+    ];
+    this.state.items = all.map(([action, name, on]): RtMenuItem => ({ action, name, on: on ?? null, off: !can(at, action) || !!busy(state, at, action), gone: action.startsWith('delete') }));
+    // who it waits for: in the column, or else anywhere in the table
+    const own = all.map(([a]) => a !== 'deleteTable' && can(at, a) && busy(state, at, a)).find((x) => x), other = busy(state, at, 'deleteTable');
+    const says = kind === 'column' ? text?.writingInColumn ?? ((name: string) => `${name} is writing in this column`) : text?.writingInRow ?? ((name: string) => `${name} is writing in this row`);
+    const inOwn = kind === 'column' ? busy(state, at, 'deleteColumn') : busy(state, at, 'deleteRow');
+    this.state.busy = inOwn ? says(inOwn) : own || other ? (text?.writingInTable ?? ((name: string) => `${name} is writing in this table`))((own || other)!) : '';
+    this.#showMenu(kind, kind === 'column' ? text?.column ?? 'Column' : text?.row ?? 'Row', from);
+  }
+
+  /** Opens the menu beside `from`, or at the bottom of a phone, with its first choice in focus. */
+  #showMenu(menu: string, name: string, from: HTMLElement) {
+    const { pop } = this.refs;
+    this.state.menuOf = name;
+    this.state.menu = menu;
+    this.state.sheet = this.#small && menu !== 'size';
+    if (menu === 'size') this.state.busy = '';
+    requestAnimationFrame(() => {
+      if (!this.state.menu) return;
+      if (!pop.matches(':popover-open')) pop.showPopover();
+      pop.style.removeProperty('left');
+      pop.style.removeProperty('top');
+      if (!this.state.sheet) {
+        const a = from.getBoundingClientRect(), b = pop.getBoundingClientRect();
+        const below = a.bottom + 4 + b.height <= innerHeight || a.top < innerHeight - a.bottom;
+        pop.style.left = `${Math.max(8, Math.min(a.left, innerWidth - b.width - 8))}px`;
+        pop.style.top = `${Math.max(8, below ? Math.min(a.bottom + 4, innerHeight - b.height - 8) : a.top - 4 - b.height)}px`;
+      }
+      pop.querySelector<HTMLElement>('button[tabindex="0"], .item:not([aria-disabled])')?.focus();
+    });
+  }
+
+  #closeMenu() {
+    if (!this.state.menu) return;
+    this.state.menu = '';
+    this.state.items = [];
+    this.state.busy = '';
+    const { pop } = this.refs;
+    const within = pop.contains(document.activeElement);
+    if (pop.matches(':popover-open')) pop.hidePopover();
+    if (within) this.#view.focus();
+  }
+
+  #menuKey(e: KeyboardEvent) {
+    const size = this.state.menu === 'size';
+    const all = [...this.refs.pop.querySelectorAll<HTMLElement>(size ? '[data-rt-size]' : '.item')];
+    const now = all.indexOf(document.activeElement as HTMLElement), wide = size ? 6 : 1;
+    const by = { ArrowDown: wide, ArrowUp: -wide, ArrowRight: size ? 1 : 0, ArrowLeft: size ? -1 : 0 }[e.key];
+    if (e.key === 'Escape' || e.key === 'Tab') this.#closeMenu();
+    else if (by === undefined) return;
+    else if (size) {
+      const next = now + by;
+      if (next >= 0 && next < all.length && (wide === Math.abs(by) || Math.floor(next / 6) === Math.floor(now / 6))) all[next]!.focus();
+    } else if (by) all[(now + by + all.length) % all.length]!.focus();
+    e.preventDefault();
+    e.stopPropagation();
   }
 
   // Links ----------------------------------------------------------------------------------------------------------

@@ -4,6 +4,7 @@
 import { tokenize } from '@tiaforge-ui/sinter-markdown/parser';
 import type { Node, Schema } from 'prosemirror-model';
 import type { Transform } from 'prosemirror-transform';
+import { mend } from './cells.js';
 import { align, patch } from './patch.js';
 import { offsetOf, posOf } from './places.js';
 import { readBlocks, shape, Unsupported } from './read.js';
@@ -13,7 +14,7 @@ import { isList, styleOf, writeBlock, type Style } from './write.js';
 interface Piece { gap: string; text: string; /** link definitions, which make no block */ definition: boolean }
 
 /** An opened text's block, by its node's `origin`. */
-interface Origin extends Piece { node: Node; /** the origin of the block before it, 0 for the first */ after: number }
+interface Origin extends Piece { node: Node; /** the origin of the block before it, 0 for the first */ after: number; /** a table that came apart, shown mended: written so with the next edit */ apart: boolean }
 
 const DEFAULT: Style = { bullet: '-', ordered: '.', italic: '*' };
 /** Whether a block of quotes or lists has a definition in it, which its tokens do not show: a link to it, put before, is one. */
@@ -96,7 +97,7 @@ export class MarkdownText {
       const id = this.#next++;
       const n = this.#read(p, p.definition ? null : whole[k++]!);
       const node = n.type.create({ ...n.attrs, origin: id }, n.content);
-      this.#origins.set(id, { ...p, node, after });
+      this.#origins.set(id, { ...p, node, after, apart: n.type.name === 'table' && mend(p.text) !== null });
       nodes.push(node);
       after = id;
     }
@@ -112,8 +113,9 @@ export class MarkdownText {
       try {
         // a link to a definition elsewhere in the text is one only there
         if (shape(tokenize(p.text)) === whole) {
-          const [n, ...more] = readBlocks(s, p.text);
-          if (n && !more.length && shape(tokenize(writeBlock(n, { style: styleOf(p.text) }))) === whole) return n;
+          const mended = s.nodes.table ? mend(p.text) : null;
+          const [n, ...more] = readBlocks(s, mended ?? p.text);
+          if (n && !more.length && shape(tokenize(writeBlock(n, { style: styleOf(p.text) }))) === (mended === null ? whole : shape(tokenize(mended)))) return n;
         }
       } catch (e) {
         if (!(e instanceof Unsupported)) throw e;
@@ -138,7 +140,7 @@ export class MarkdownText {
     let before = 0;
     for (const n of nodes) {
       const o = from(n), style = o ? styleOf(o.text) : DEFAULT;
-      const kept = !!o && n.eq(o.node);
+      const kept = !!o && !o.apart && n.eq(o.node);
       const text = kept ? o.text : writeBlock(n, { style, definitions });
       if (!text) continue;
       // the blank lines that were between the two, where both are still neighbors
@@ -184,6 +186,10 @@ export class MarkdownText {
     text += out.length ? this.#tail || '' : '';
     if (this.#crlf) text = text.replace(/\n/g, '\r\n');
     const blocks = nodes.map((n) => out.find((p) => p.node === n)?.text ?? '');
+    for (const p of out) {
+      const o = from(p.node);
+      if (o?.apart) this.#origins.set(p.node.attrs.origin as number, { ...o, text: p.text, node: p.node, apart: false });
+    }
     return this.#saved = { doc, text, blocks };
   }
 
@@ -239,6 +245,16 @@ export class MarkdownText {
     const o = this.#origins.get(n.attrs.origin as number);
     return o && n.eq(o.node) ? o.text : writeBlock(n, { style: o ? styleOf(o.text) : DEFAULT });
   };
+
+  /** Whether a table in it came apart (cells.ts), and is shown mended. */
+  get apart(): boolean {
+    return [...this.#origins.values()].some((o) => o.apart);
+  }
+
+  /** The markdown of `doc` with such tables mended. */
+  mended(doc: Node): string {
+    return this.#write(doc).text;
+  }
 
   /** Whatever `doc` would be written as, it is `source` now (after update()). */
   is(doc: Node, source: string): void {

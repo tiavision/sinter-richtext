@@ -37,6 +37,33 @@ const GERMAN: RtText = {
   cancel: 'Abbrechen',
   tooLong: (over) => `${over} Zeichen zu lang.`,
   done: 'Erledigt',
+  table: 'Tabelle',
+  tableSize: (columns, rows) => `${columns} mal ${rows}`,
+  tableSizeOf: (columns, rows) => `${columns} Spalten, ${rows} Zeilen`,
+  column: 'Spalte',
+  row: 'Zeile',
+  columnBefore: 'Spalte links einfügen',
+  columnAfter: 'Spalte rechts einfügen',
+  columnLeft: 'Nach links',
+  columnRight: 'Nach rechts',
+  alignLeft: 'Linksbündig',
+  alignCenter: 'Zentriert',
+  alignRight: 'Rechtsbündig',
+  rowBefore: 'Zeile darüber einfügen',
+  rowAfter: 'Zeile darunter einfügen',
+  rowUp: 'Nach oben',
+  rowDown: 'Nach unten',
+  deleteColumn: 'Spalte löschen',
+  deleteRow: 'Zeile löschen',
+  deleteTable: 'Tabelle löschen',
+  addColumn: 'Neue Spalte',
+  addRow: 'Neue Zeile',
+  previousCell: 'Vorige Zelle',
+  nextCell: 'Nächste Zelle',
+  writingInColumn: (name) => `${name} schreibt in dieser Spalte`,
+  writingInRow: (name) => `${name} schreibt in dieser Zeile`,
+  writingInTable: (name) => `${name} schreibt in dieser Tabelle`,
+  mergedCell: 'Eine verbundene Zelle wurde geteilt.',
 };
 
 /** The words for a language. A function: with an exported constant, sinter 0.26 draws the defaults instead. */
@@ -48,4 +75,10 @@ export function editor(locale: string): Partial<RtText> {
 export const mia = (text: string, word: string, selected: string): RtCursor[] => {
   const at = text.indexOf(word), from = text.indexOf(selected);
   return [{ id: 'mia', name: 'Mia', color: '#b3261e', from: at, to: at }, { id: 'ben', name: 'Ben', color: '#0b57d0', from, to: from + selected.length }];
+};
+
+/** Alice at the end of `word`. */
+export const alice = (text: string, word: string): RtCursor[] => {
+  const at = text.indexOf(word) + word.length;
+  return [{ id: 'alice', name: 'Alice', color: '#146c2e', from: at, to: at }];
 };

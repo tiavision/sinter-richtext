@@ -4,8 +4,10 @@ import { InputRule, inputRules, textblockTypeInputRule, wrappingInputRule } from
 import { Fragment, Slice, type Mark, type Node, type NodeType, type ResolvedPos, type Schema } from 'prosemirror-model';
 import { liftListItem, wrapInList } from 'prosemirror-schema-list';
 import { NodeSelection, Selection, TextSelection, Plugin, type Command, type EditorState } from 'prosemirror-state';
+import { CellSelection } from 'prosemirror-tables';
 import { address } from './address.js';
 import { levelOf } from './schema.js';
+import { cellAt, topPlace } from './table.js';
 import { firstOf } from './write.js';
 
 /** The innermost list a position is in, and its item. */
@@ -99,6 +101,7 @@ export function insertDivider(s: Schema): Command {
     const { $from } = state.selection;
     const here = $from.parent;
     if (here.type.spec.code) return false;
+    if (cellAt(state)) return insertNodes([s.nodes.divider.create()], true)(state, dispatch);
     const empty = here.type.name === 'paragraph' && !here.content.size;
     const at = empty ? $from.before() : $from.after();
     const line = s.nodes.divider.create();
@@ -200,7 +203,8 @@ export const unlink: Command = (state, dispatch) => {
 /** Puts `nodes` (read from markdown) in at the cursor: within the line where they are one, else as blocks of their own. */
 export function insertNodes(nodes: Node[], block: boolean): Command {
   return (state, dispatch) => {
-    const { selection } = state;
+    // in the last of the cells selected
+    const selection = state.selection instanceof CellSelection ? TextSelection.near(state.selection.$head) : state.selection;
     const { $from } = selection;
     const tr = state.tr;
     const only = nodes.length === 1 && nodes[0]!.type.name === 'paragraph' ? nodes[0]! : null;
@@ -213,11 +217,14 @@ export function insertNodes(nodes: Node[], block: boolean): Command {
       dispatch?.(tr.scrollIntoView());
       return true;
     }
+    // a table is in nothing else, and has no blocks in it
+    const top = cellAt(state) || nodes.some((n) => n.type.name === 'table') ? topPlace(state) : null;
     // where a block may stand: instead of an empty line, before or after the line the cursor is in, or between its halves
-    if (!selection.empty) tr.deleteSelection();
+    if (!top && !selection.empty) tr.deleteSelection();
     const at = tr.selection.$from;
     let from = tr.selection.from, to = from;
-    if (at.parent.isTextblock) {
+    if (top) [from, to] = top;
+    else if (at.parent.isTextblock) {
       if (!at.parent.content.size && at.parent.type.name === 'paragraph') { from = at.before(); to = at.after(); }
       else if (at.parentOffset === at.parent.content.size || at.parent.type.spec.code) from = to = at.after();
       else if (!at.parentOffset) from = to = at.before();
@@ -294,6 +301,7 @@ export function formats(state: EditorState): Set<string> {
   if (at) on.add(at.list.type.name === 'ordered_list' ? 'orderedList' : at.item.attrs.checked === null ? 'bulletList' : 'taskList');
   for (let d = $from.depth; d > 0; d--) if ($from.node(d).type.name === 'quote') on.add('quote');
   if ($from.parent.type.name === 'code_block') on.add('codeBlock');
+  if (cellAt(state)) on.add('table');
   if (selection instanceof NodeSelection && selection.node.type.name === 'divider') on.add('divider');
   return on;
 }

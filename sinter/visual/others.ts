@@ -1,6 +1,6 @@
 // Others who write in the text, drawn where they are: a line in their color with their name, and what they selected.
 import type { Node } from 'prosemirror-model';
-import { Plugin, PluginKey } from 'prosemirror-state';
+import { Plugin, PluginKey, type EditorState } from 'prosemirror-state';
 import { Decoration, DecorationSet } from 'prosemirror-view';
 import { flag } from '../flag.js';
 import type { RtCursor } from '../sinter.types.js';
@@ -8,19 +8,25 @@ import type { RtCursor } from '../sinter.types.js';
 /** Someone's cursor, at positions of the document. */
 export type Other = Pick<RtCursor, 'id' | 'name' | 'color'> & { from: number; to: number; /** when they came there */ since: number };
 
-const key = new PluginKey<DecorationSet>('others');
+interface Drawn { all: readonly Other[]; set: DecorationSet }
+const key = new PluginKey<Drawn>('others');
+
+/** Where they are now. */
+export const writers = (state: EditorState): readonly Other[] => key.getState(state)?.all ?? [];
 
 /** Draws those it is told of (`tr.setMeta(others, …)`), at their words while the text around them changes. */
-export const others = new Plugin<DecorationSet>({
+export const others = new Plugin<Drawn>({
   key,
   state: {
-    init: () => DecorationSet.empty,
-    apply: (tr, set) => {
+    init: () => ({ all: [], set: DecorationSet.empty }),
+    apply: (tr, was) => {
       const now = tr.getMeta(key) as Other[] | undefined;
-      return now ? DecorationSet.create(tr.doc, now.flatMap((o) => drawn(tr.doc, o))) : set.map(tr.mapping, tr.doc);
+      if (now) return { all: now, set: DecorationSet.create(tr.doc, now.flatMap((o) => drawn(tr.doc, o))) };
+      if (!tr.docChanged) return was;
+      return { all: was.all.map((o) => ({ ...o, from: tr.mapping.map(o.from), to: tr.mapping.map(o.to) })), set: was.set.map(tr.mapping, tr.doc) };
     },
   },
-  props: { decorations: (state) => key.getState(state) },
+  props: { decorations: (state) => key.getState(state)?.set },
 });
 
 function drawn(doc: Node, o: Other): Decoration[] {

@@ -7,6 +7,9 @@ import type { Mark, Node, Schema } from 'prosemirror-model';
 export class Unsupported extends Error {}
 const no = (what: string): never => { throw new Unsupported(what); };
 
+/** a line break in a cell, which has only this one */
+export const BREAK = /^<br\s*\/?>$/i;
+
 const TASK = /^\[([ xX])\][ \t]+/;
 /** what a text-like token adds to its run of text; null for any other (sinter-markdown's parse.ts) */
 const textOf = (t: Token): string | null => (t.type === 'text' || t.type === 'text_special' ? t.content : t.type === 'softbreak' ? '\n' : null);
@@ -33,8 +36,14 @@ function blocks(s: Schema, tokens: readonly Token[]): Node[] {
     if (!b.out.length) b.out.push(node('paragraph', null));
     add(node(b.type, b.attrs, b.out));
   };
+  // the parser does not say where a row and a table end
+  const ends = (next?: string) => {
+    if (open[open.length - 1]!.type === 'table_row' && next !== 'th_open' && next !== 'td_open') leave();
+    if (open[open.length - 1]!.type === 'table' && next !== 'tr_open') leave();
+  };
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i]!;
+    ends(t.type);
     switch (t.type) {
       case 'paragraph_open': {
         let kids = tokens[i + 1]!.children ?? [];
@@ -60,12 +69,19 @@ function blocks(s: Schema, tokens: readonly Token[]): Node[] {
       case 'ordered_list_open': enter('ordered_list', { tight: true, start: +(t.attrGet('start') ?? 1) }); break;
       case 'list_item_open': enter('list_item', { checked: null }); break;
       case 'blockquote_close': case 'bullet_list_close': case 'ordered_list_close': case 'list_item_close': leave(); break;
+      case 'table_open': enter('table'); break;
+      case 'tr_open': enter('table_row'); break;
+      case 'th_open': case 'td_open':
+        add(node('table_cell', { align: /text-align:\s*(\w+)/.exec(String(t.attrGet('style') ?? ''))?.[1] ?? null }, inline(s, tokens[i + 1]!.children ?? [], false, true)));
+        i += 2;
+        break;
       case 'hr': add(node('divider', null)); break;
       case 'code_block': add(code(s, node, t.content, '')); break;
       case 'fence': add(code(s, node, t.content, t.info.trim())); break;
       default: no(t.type);
     }
   }
+  ends();
   return root.out;
 }
 
@@ -86,7 +102,7 @@ function without(tokens: readonly Token[], n: number): Token[] {
   return out;
 }
 
-function inline(s: Schema, tokens: readonly Token[], oneLine = false): Node[] {
+function inline(s: Schema, tokens: readonly Token[], oneLine = false, cell = false): Node[] {
   const out: Node[] = [];
   let marks: readonly Mark[] = [];
   const mark = (name: string, attrs?: Record<string, unknown>) => (s.marks[name] ?? no(name)).create(attrs);
@@ -108,7 +124,7 @@ function inline(s: Schema, tokens: readonly Token[], oneLine = false): Node[] {
       case 'link_close': close('link'); break;
       case 'code_inline': text(t.content, mark('code').addToSet(marks)); break;
       case 'image': out.push((s.nodes.image ?? no('image')).create({ src: t.attrGet('src') ?? '', alt: plain(t.children), title: t.attrGet('title') || null }, null, marks)); break;
-      case 'html_inline': out.push(s.nodes.raw!.create({ value: t.content }, null, marks)); break;
+      case 'html_inline': out.push(cell && BREAK.test(t.content) ? s.nodes.hard_break!.create(null, null, marks) : s.nodes.raw!.create({ value: t.content }, null, marks)); break;
       default: no(t.type);
     }
   }
@@ -134,13 +150,21 @@ export function shape(tokens: readonly Token[]): string {
       if (v != null) { if (v) add(v); }
       else if (/_open$/.test(t.type)) open.push(JSON.stringify([t.type.slice(0, -5), attrs(t)]));
       else if (/_close$/.test(t.type)) open.pop();
-      else add(t.type === 'image' ? JSON.stringify([plain(t.children), attrs(t)]) : t.content, t.type);
+      else add(t.type === 'image' ? JSON.stringify([plain(t.children), attrs(t)]) : BREAK.test(t.content) ? '<br>' : t.content, t.type);
     }
     return out;
   };
-  return JSON.stringify(tokens.map((t) => {
+  // breaks at the ends of a cell are not seen
+  const broken = (t: Token | undefined) => !!t && ((t.type === 'html_inline' && BREAK.test(t.content)) || (textOf(t) !== null && !t.content.trim()));
+  const cell = (ts: readonly Token[]) => {
+    let from = 0, to = ts.length;
+    while (from < to && broken(ts[from])) from++;
+    while (to > from && broken(ts[to - 1])) to--;
+    return ts.slice(from, to);
+  };
+  return JSON.stringify(tokens.map((t, i) => {
     // an indented code block and a fenced one are the same, closed or not
     const code = t.type === 'code_block' || t.type === 'fence';
-    return [code ? 'code' : t.type, code ? '' : t.tag, code ? t.content.replace(/\n$/, '') : t.type === 'inline' ? '' : t.content, t.info.trim(), t.hidden, attrs(t), t.children && line(t.children)];
+    return [code ? 'code' : t.type, code ? '' : t.tag, code ? t.content.replace(/\n$/, '') : t.type === 'inline' ? '' : t.content, t.info.trim(), t.hidden, attrs(t), t.children && line(/^t[dh]_open$/.test(tokens[i - 1]?.type ?? '') ? cell(t.children) : t.children)];
   }));
 }

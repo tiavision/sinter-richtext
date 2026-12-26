@@ -1,7 +1,8 @@
 <!--
   A markdown text shown as it will look: headings, bold, lists, links and pictures, edited in place, with buttons and
   the usual keys. The value is markdown, as <rt-editor>'s is, and a button shows it there. What nobody touched is
-  saved as it was written, to the character; a block this editor cannot show (a table, HTML) is its markdown, in place.
+  saved as it was written, to the character; a block this editor cannot show (HTML, a table in a list) is its markdown,
+  in place.
 
   <rt-visual data-sn-model="draft" data-sn-with="{ label: 'Text' }">
     <md-doc slot="preview" data-sn-with="{ doc: md.parse(draft) }"></md-doc>
@@ -28,7 +29,7 @@
     a <select data-rt-command="style"> with the values p, 1 to 6 and code says what the line is.
 -->
 <template data-sn-props="{ value: string; label: string; mode?: 'visual' | 'markdown'; fixed?: boolean; allow?: RtFormat[]; levels?: number[]; links?: RtLink[]; complete?: boolean; layout?: 'tabs' | 'split'; placeholder?: string; rows?: number; required?: boolean; disabled?: boolean; maxlength?: number; describedby?: string; invalid?: boolean; text?: Partial<RtText>; cursors?: RtCursor[] }" data-sn-emits="{ change: string; cursor: RtPlace | null; mode: 'visual' | 'markdown' }">
-  <div class="rv" data-rt-editor data-sn-state="{ chosen: '', linking: false, inLink: false, to: '', href: '', wrong: false, over: 0 }">
+  <div class="rv" data-rt-editor data-sn-state="{ chosen: '', linking: false, inLink: false, to: '', href: '', wrong: false, over: 0, merged: false, menu: '', menuOf: '', items: [], busy: '', sheet: false, columns: 0, rows: 0, squares: [] }">
     <div class="field" data-sn-show="(chosen || mode) !== 'markdown'" data-sn-class="{ off: disabled }">
       <div class="bar">
         <div class="tools" role="toolbar" data-sn-attr="{ 'aria-label': text?.formattingOf ? text.formattingOf(label) : label + ': formatting' }" data-sn-ref="toolbar">
@@ -55,6 +56,7 @@
               <template data-sn-if="!allow || allow.includes('taskList')"><button type="button" data-rt-command="taskList" data-sn-attr="{ 'aria-label': text?.taskList ?? 'Task list', title: text?.taskList ?? 'Task list' }">☐</button></template>
               <template data-sn-if="!allow || allow.includes('quote')"><button type="button" data-rt-command="quote" data-sn-attr="{ 'aria-label': text?.quote ?? 'Quote', title: text?.quote ?? 'Quote' }">“</button></template>
               <template data-sn-if="!allow || allow.includes('divider')"><button type="button" data-rt-command="divider" data-sn-attr="{ 'aria-label': text?.divider ?? 'Divider', title: text?.divider ?? 'Divider' }">―</button></template>
+              <template data-sn-if="!allow || allow.includes('table')"><button type="button" data-rt-command="table" aria-haspopup="dialog" data-sn-attr="{ 'aria-label': text?.table ?? 'Table', title: text?.table ?? 'Table' }">▦</button></template>
             </span>
           </slot>
         </div>
@@ -80,6 +82,30 @@
         </span>
       </div>
       <div class="text" data-sn-ref="host" data-sn-attr="{ 'data-placeholder': placeholder }"></div>
+      <!-- in a table on a phone, below everything; for the keyboard also elsewhere -->
+      <div class="cells" popover="manual" role="toolbar" data-sn-ref="cells" data-sn-attr="{ 'aria-label': text?.table ?? 'Table' }">
+        <button type="button" data-rt-menu="row" aria-haspopup="menu" data-sn-text="text?.row ?? 'Row'"></button>
+        <button type="button" data-rt-menu="column" aria-haspopup="menu" data-sn-text="text?.column ?? 'Column'"></button>
+        <span class="space"></span>
+        <button type="button" data-rt-cell="-1" data-sn-attr="{ 'aria-label': text?.previousCell ?? 'Previous cell' }">‹</button>
+        <button type="button" data-rt-cell="1" data-sn-attr="{ 'aria-label': text?.nextCell ?? 'Next cell' }">›</button>
+      </div>
+      <div class="pop" popover="auto" data-sn-ref="pop" data-sn-class="{ sheet }" data-sn-attr="{ role: menu === 'size' ? 'dialog' : 'menu', 'aria-label': menuOf }">
+        <template data-sn-if="menu === 'size'">
+          <div class="sizes">
+            <div class="grid">
+              <template data-sn-for="q in squares" data-sn-key="q.key">
+                <button type="button" data-sn-class="{ on: q.column <= columns && q.row <= rows }" data-sn-attr="{ 'data-rt-size': q.key, 'aria-label': q.name, tabindex: q.column === columns && q.row === rows ? 0 : -1 }"></button>
+              </template>
+            </div>
+            <p data-sn-text="text?.tableSize ? text.tableSize(columns, rows) : columns + ' × ' + rows"></p>
+          </div>
+        </template>
+        <template data-sn-for="i in items" data-sn-key="i.action">
+          <button type="button" class="item" data-sn-class="{ gone: i.gone }" data-sn-attr="{ 'data-rt-action': i.action, role: i.on === null ? 'menuitem' : 'menuitemradio', 'aria-checked': i.on === null ? null : i.on ? 'true' : 'false', 'aria-disabled': i.off ? 'true' : null }" data-sn-text="i.name"></button>
+        </template>
+        <template data-sn-if="busy"><p class="busy" data-sn-text="busy"></p></template>
+      </div>
       <!-- temper-ignore: no label, as nobody sees or hears it; the editor above has the name -->
       <input class="check" tabindex="-1" aria-hidden="true" autocomplete="off" data-sn-ref="check" data-sn-attr="{ value, required: required && !disabled && (chosen || mode) !== 'markdown' }">
     </div>
@@ -92,6 +118,7 @@
       </div>
     </template>
     <div role="status">
+      <template data-sn-if="merged && (chosen || mode) !== 'markdown'"><small data-sn-text="text?.mergedCell ?? 'A merged cell was split. Its text is in the first of its cells.'"></small></template>
       <template data-sn-if="over > 0 && (chosen || mode) !== 'markdown'">
         <small class="over" data-sn-text="text?.tooLong ? text.tooLong(over) : 'Too long by ' + over + (over === 1 ? ' character' : ' characters') + ', counted as markdown.'"></small>
       </template>
@@ -191,6 +218,58 @@
   .ProseMirror-gapcursor { display: none; pointer-events: none; position: absolute; }
   .ProseMirror-gapcursor::after { content: ''; display: block; position: absolute; top: -2px; width: 20px; border-top: 1px solid currentColor; }
   .ProseMirror-focused .ProseMirror-gapcursor { display: block; }
+  /* a table: room for its handles above and before it, and its cells in lines */
+  .rt-table { display: grid; grid-template-columns: minmax(0, max-content) auto; justify-content: start; gap: 4px; margin-inline-start: -8px; }
+  .rt-scroll { overflow-x: auto; padding: 16px 1px 1px 18px; }
+  .rt-table table { border-collapse: collapse; margin: 0; width: auto; }
+  .rt-table td { position: relative; border: 1px solid var(--rt-line); padding: 6px 10px; min-width: 5em; max-width: 24em; vertical-align: top; }
+  .rt-table tr:first-child > td { background: var(--rt-soft); font-weight: 600; }
+  .rt-table td > div { min-height: 1.5em; }
+  .rt-table td.rt-here { outline: 2px solid var(--rt-accent, Highlight); outline-offset: -1px; }
+  .rt-table td.selectedCell { background: color-mix(in srgb, var(--rt-accent, Highlight) 18%, transparent); outline: none; }
+  .rt-table.ProseMirror-selectednode { outline: 2px solid Highlight; }
+  .rt-handle, .rt-add { box-sizing: border-box; margin: 0; padding: 0; font: 600 12px/1 system-ui, sans-serif; color: inherit; border: 1px solid transparent; border-radius: 4px; background: none; cursor: pointer; user-select: none; }
+  .rt-handle { display: none; position: absolute; opacity: 0.55; min-width: 0; min-height: 0; }
+  .rt-handle::before, .rt-add::before { content: attr(data-sign); }
+  .rt-table tr:first-child > td > .rt-handle[data-rt-handle='column'] { display: grid; place-items: center; inset: -15px 2px auto; height: 14px; }
+  .rt-table td:first-child > .rt-handle[data-rt-handle='row'] { display: grid; place-items: center; inset: 2px auto 2px -17px; width: 16px; }
+  .rt-handle:hover { opacity: 1; background: var(--rt-soft); border-color: var(--rt-line); }
+  .rt-table .rt-col > .rt-handle[data-rt-handle='column'], .rt-table .rt-row > .rt-handle[data-rt-handle='row'] { opacity: 1; background: var(--rt-accent, Highlight); color: var(--rt-on-accent, HighlightText); }
+  .rt-add { border: 1px dashed var(--rt-line); opacity: 0.7; min-height: 0; }
+  .rt-add:hover { opacity: 1; background: var(--rt-soft); }
+  .rt-add[data-rt-grow='column'] { width: 22px; margin-top: 16px; }
+  .rt-add[data-rt-grow='row'] { margin-inline-start: 18px; min-height: 24px; }
+  .rt-add[data-label]::after { content: ' ' attr(data-label); font-weight: 400; }
+  .off :is(.rt-handle, .rt-add) { display: none !important; }
+
+  .pop, .cells { position: fixed; inset: auto; margin: 0; box-sizing: border-box; color: inherit; font-size: 0.9em; background: var(--rt-surface, Canvas); border: 1px solid var(--rt-line); border-radius: 8px; box-shadow: 0 8px 28px rgb(0 0 0 / 0.18); }
+  .pop { padding: 6px; min-width: 12em; max-height: 80vh; overflow-y: auto; }
+  .pop .item, .cells button { display: block; font: inherit; color: inherit; background: none; border: 1px solid transparent; border-radius: 5px; padding: 6px 10px; cursor: pointer; text-align: start; }
+  .pop .item { width: 100%; }
+  .pop .item:is(:hover, :focus-visible), .cells button:hover { background: var(--rt-soft); }
+  .pop .item[aria-checked='true']::before { content: '✓ '; }
+  .pop .gone { color: light-dark(#b3261e, #ffb4ab); }
+  .pop .item[aria-disabled] { opacity: 0.45; cursor: default; }
+  .pop p { margin: 0; padding: 4px 10px; }
+  .pop .busy { max-width: 18em; font-size: 0.9em; }
+  .sizes { display: grid; gap: 4px; }
+  .sizes p { text-align: center; }
+  .grid { display: grid; grid-template-columns: repeat(6, 24px); gap: 3px; justify-content: center; }
+  .grid button { width: 24px; height: 24px; min-width: 0; min-height: 0; padding: 0; border: 1px solid var(--rt-line); border-radius: 3px; background: none; cursor: pointer; }
+  .grid .on { background: color-mix(in srgb, var(--rt-accent, Highlight) 35%, transparent); border-color: var(--rt-accent, Highlight); }
+  /* at the bottom of a phone, above its keyboard */
+  .pop.sheet, .cells { inset: auto 0 var(--rt-keyboard, 0px) 0; width: auto; max-width: none; border-radius: 12px 12px 0 0; padding-bottom: calc(6px + env(safe-area-inset-bottom, 0px)); }
+  .pop.sheet .item { min-height: 44px; }
+  .cells:popover-open { display: flex; align-items: center; gap: 6px; padding: 6px 10px calc(6px + env(safe-area-inset-bottom, 0px)); border-radius: 0; box-shadow: none; border-inline: 0; }
+  .cells button { min-height: 44px; min-width: 44px; padding-inline: 14px; border-color: var(--rt-line); text-align: center; }
+  .cells .space { flex: 1; }
+  @media (pointer: coarse), (max-width: 40rem) {
+    .rt-table { margin-inline-start: 0; grid-template-columns: minmax(0, 1fr); }
+    .rt-scroll { padding: 1px; }
+    .rt-table .rt-handle.rt-handle, .rt-add[data-rt-grow='column'] { display: none !important; }
+    .rt-add[data-rt-grow='row'] { margin-inline-start: 1px; min-height: 40px; }
+  }
+
   /* others who write here: a line in their color, their name for a moment and when pointed at */
   .rt-cursor { position: relative; border-inline-start: 2px solid var(--rt-of); margin-inline: -1px; pointer-events: auto; user-select: none; }
   .rt-name::before {
