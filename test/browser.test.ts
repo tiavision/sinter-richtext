@@ -590,7 +590,7 @@ test('visual: the same buttons work on the markdown', async () => {
   await p.click('#post [data-rt-command=bold]');
   expect(await draft(p)).toContain('A *short* **history** of');
   await at('Fish');
-  expect(await p.$eval('#post select', (s) => (s as HTMLSelectElement).value)).toBe('1');
+  await expect.poll(() => p.$eval('#post select', (s) => (s as HTMLSelectElement).value)).toBe('1');
   await p.selectOption('#post select', '3');
   expect(await draft(p)).toMatch(/^### Fish & chips\n/);
   await p.selectOption('#post select', 'p');
@@ -733,7 +733,8 @@ test('visual and markdown: shows others where they are, and they stay at their w
   await check();
 });
 
-test('a word being composed is not cut short by somebody else\'s edit, and both are kept', async () => {
+// (an IME is played with Chromium's own protocol: no other browser has one)
+test.runIf(ENGINE === 'chromium')('a word being composed is not cut short by somebody else\'s edit, and both are kept', async () => {
   for (const mode of ['visual', 'markdown']) {
     const { page: p, check } = await open('visual.html');
     await p.waitForSelector(`${TEXT} h1`);
@@ -1219,7 +1220,8 @@ test('phone: a box is ticked with a finger beside it, and no keyboard comes', as
   const box = (await p.locator('#visual .box').boundingBox())!;
   await p.touchscreen.tap(box.x - 8, box.y + box.height / 2);
   expect(await p.isChecked('#visual .box')).toBe(true);
-  expect(await p.evaluate(() => document.activeElement === document.body)).toBe(true);
+  // (WebKit may leave the focus on the box, which has no keyboard)
+  expect(await p.evaluate(() => document.activeElement?.closest('.ProseMirror') === document.activeElement && document.activeElement?.className)).toBe(false);
   await check();
 });
 

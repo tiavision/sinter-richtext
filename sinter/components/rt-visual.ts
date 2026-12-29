@@ -68,6 +68,8 @@ export class RtVisual extends RtVisualComponent {
   /** a `/` that was typed, and the menu for what is typed after it: where it is */
   #slash: number | null = null;
   #slashed = false;
+  /** a menu is about to open */
+  #showing = false;
   /** what the menu stands at */
   #anchor: () => { left: number; top: number; bottom: number } = () => this.refs.toolbar.getBoundingClientRect();
 
@@ -583,7 +585,8 @@ export class RtVisual extends RtVisualComponent {
   #menus(signal: AbortSignal) {
     const { pop } = this.refs;
     pop.addEventListener('toggle', (e) => {
-      if ((e as ToggleEvent).newState === 'closed') this.#closeMenu();
+      // (said a little later: another menu may be there by then, or be about to)
+      if ((e as ToggleEvent).newState === 'closed' && !this.#showing && !pop.matches(':popover-open')) this.#closeMenu();
     }, { signal });
     pop.addEventListener('keydown', (e) => this.#menuKey(e), { signal });
     const size = (e: Event) => {
@@ -756,11 +759,15 @@ export class RtVisual extends RtVisualComponent {
     this.state.menu = menu;
     this.state.sheet = this.#small && menu !== 'size';
     if (menu === 'size' || menu === 'insert') this.state.busy = '';
+    this.#showing = true;
     requestAnimationFrame(() => {
+      this.#showing = false;
       if (!this.state.menu) return;
       if (!pop.matches(':popover-open')) pop.showPopover();
       this.#stands();
       pop.querySelector<HTMLElement>('button[tabindex="0"], .item:not([aria-disabled])')?.focus();
+      // (none that can be chosen: the keys still are the menu's)
+      if (!pop.contains(document.activeElement)) pop.querySelector<HTMLElement>('.item')?.focus();
     });
   }
 
@@ -925,7 +932,7 @@ export class RtVisual extends RtVisualComponent {
     this.state.wrong = false;
     this.state.form = form;
     this.#dock();
-    requestAnimationFrame(() => this.refs.panel.querySelector<HTMLElement>(field)?.focus());
+    requestAnimationFrame(() => { if (!this.refs.panel.contains(document.activeElement)) this.refs.panel.querySelector<HTMLElement>(field)?.focus(); });
   }
 
   #openLink() {
