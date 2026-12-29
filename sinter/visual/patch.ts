@@ -1,6 +1,7 @@
 // A document made into another by the smallest steps, so that a cursor in it, and what can be undone, stay where they
 // are: for a text that somebody else changes while it is open (document.ts, update()).
 import { Fragment, Slice, type Mark, type Node } from 'prosemirror-model';
+import { TextSelection, type Selection, type Transaction } from 'prosemirror-state';
 import { ReplaceStep, type Transform } from 'prosemirror-transform';
 import { edits } from '../text.js';
 
@@ -116,6 +117,19 @@ function turn(tr: Transform, pos: number, a: Node, b: Node): void {
   }
   if (a.type !== b.type) tr.setNodeMarkup(pos, b.type, { ...b.attrs, origin: a.attrs.origin as unknown });
   else for (const [name, value] of Object.entries(b.attrs)) if (name !== 'origin' && a.attrs[name] !== value) tr.setNodeAttribute(pos, name, value);
+}
+
+/**
+ * Keeps the cursor in front of what `tr` put in right where it is, and a selection around its own words. Behind it, two who
+ * write at one place would each go on after the other's last letter, and their words would be mixed.
+ */
+export function stay(tr: Transaction, was: Selection): void {
+  if (!(was instanceof TextSelection)) return;
+  // (inside what was replaced: behind that, as ever)
+  const to = (at: number, side: number) => tr.mapping.maps.reduce((p, m) => m.map(p, m.mapResult(p).deleted ? 1 : side), at);
+  const { anchor, head } = was;
+  const [a, h] = [to(anchor, anchor < head ? 1 : -1), to(head, head < anchor ? 1 : -1)];
+  if ([a, h].every((p) => tr.doc.resolve(p).parent.inlineContent)) tr.setSelection(TextSelection.create(tr.doc, a, h));
 }
 
 /** The letters of a line of text, and what else is in it; each with where it ends and its marks. */

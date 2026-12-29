@@ -124,7 +124,8 @@ It returns `false` when there is no editor in `field`.
 ### Several writers
 
 When somebody else changes the text while it is open, the page sets the new value, and either editor takes it in around
-the writer: the cursor and the selection stay at their words, also in a paragraph the other person edits. In
+the writer: the cursor and the selection stay at their words, also in a paragraph the other person edits,
+and in front of what is put in right at the cursor, so that two who write at one place do not mix their letters. In
 `<rt-visual>` an empty line or a space at the end of one that the writer has just made stays, though markdown has
 neither, and an undo takes back only the writer's own edits. (In a textarea the browser forgets what can be undone when
 its text is set.) A word being composed, with an IME or on a phone, is finished first; what the other person wrote is

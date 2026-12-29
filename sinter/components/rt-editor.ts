@@ -183,7 +183,8 @@ export class RtEditor extends RtEditorComponent {
     if (input.value === text) return;
     const { scrollTop } = input;
     const changes = textChanges(text, input.value);
-    input.setSelectionRange(movePosition(changes, start), movePosition(changes, end));
+    // in front of what was put in right there: two who write at one place would mix their letters else
+    input.setSelectionRange(movePosition(changes, start, start === end), movePosition(changes, end, true));
     input.scrollTop = scrollTop;
     this.#note();
   }
