@@ -7,11 +7,12 @@
 </head>
 <body>
   <!-- The text as it will look, its markdown below; and one with few formats, its own buttons and places to link to -->
-  <main data-sn-state="{ draft: '# Fish & chips\n\nA *short* history of [fish](https://example.com/fish)\nand __chips__.\n\n* London\n* Lancashire\n\n| Town | Year |\n|---|---|\n| Mossley | 1863 |\n\nSee [[Potatoes]].\n', mode: 'visual', place: 'none', others: false }">
-    <rt-visual id="post" data-sn-model="draft" data-sn-with="{ label: 'Post', mode: mode === 'markdown' ? 'markdown' : 'visual', layout: 'split', placeholder: 'Write something', cursors: others ? words.mia(draft, 'short', 'Lancashire') : [] }" data-sn-on-cursor="place = $event.detail ? draft.slice($event.detail.from, $event.detail.to) + '|' + draft.slice($event.detail.to, $event.detail.to + 8) : 'away'" data-sn-on-mode="mode = $event.detail">
+  <main data-sn-state="{ draft: '# Fish & chips\n\nA *short* history of [fish](https://example.com/fish)\nand __chips__.\n\n* London\n* Lancashire\n\n| Town | Year |\n|---|---|\n| Mossley | 1863 |\n\nSee [[Potatoes]].\n', mode: 'visual', place: 'none', others: false, files: '' }">
+    <rt-visual id="post" data-sn-model="draft" data-sn-with="{ label: 'Post', mode: mode === 'markdown' ? 'markdown' : 'visual', layout: 'split', placeholder: 'Write something', files: 'image/*,.pdf', lead: words.lead, cursors: others ? words.mia(draft, 'short', 'Lancashire') : [] }" data-sn-on-cursor="place = $event.detail ? draft.slice($event.detail.from, $event.detail.to) + '|' + draft.slice($event.detail.to, $event.detail.to + 8) : 'away'" data-sn-on-mode="mode = $event.detail" data-sn-on-files="files = $event.detail.files.map((f) => f.id + ' ' + f.file.name).join()">
       <md-doc slot="preview" data-sn-with="{ doc: md.parse(draft) }"></md-doc>
     </rt-visual>
     <pre id="draft" data-sn-text="draft"></pre>
+    <output id="files" data-sn-text="files"></output>
     <output id="mode" data-sn-text="mode"></output>
     <output id="place" data-sn-text="place"></output>
     <button id="mia" type="button" data-sn-on-click="others = true">Mia is there</button>

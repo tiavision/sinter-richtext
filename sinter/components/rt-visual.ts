@@ -1,5 +1,6 @@
 // The script of <rt-visual>: a ProseMirror editor in the field. sinter renders the buttons, the link's fields and the
 // markdown's <rt-editor>; the editor owns the text, and each edit is sent as markdown (../visual/document.ts).
+import { dropCursor } from 'prosemirror-dropcursor';
 import { baseKeymap, chainCommands, exitCode } from 'prosemirror-commands';
 import { gapCursor } from 'prosemirror-gapcursor';
 import { history, redo, redoDepth, undo, undoDepth } from 'prosemirror-history';
@@ -12,10 +13,11 @@ import { EditorView, type NodeView } from 'prosemirror-view';
 import type { RtMenuItem } from '../menu.js';
 import { Moves } from '../flag.js';
 import type { RtInsert } from '../insert.js';
-import type { RtPlace } from '../sinter.types.js';
+import { choose, filesOf, sort, type RtPlaced } from '../files.js';
+import type { RtLead, RtPlace } from '../sinter.types.js';
 import { mergeText } from '../text.js';
 import { address } from '../visual/address.js';
-import { afterCode, formats, insertDivider, insertNodes, leaveCode, linkAt, listAt, mark, move, plainAtStart, replaceBlocks, rules, setLink, setStyle, styleAt, toggleList, toggleQuote, tidy, unlink } from '../visual/commands.js';
+import { afterCode, describe, formats, imageAt, insertDivider, insertNodes, leaveCode, linkAt, linkText, listAt, mark, move, plainAtStart, replaceBlocks, rules, setLink, setStyle, styleAt, toggleList, toggleQuote, tidy, unlink } from '../visual/commands.js';
 import { reveal } from '../visual/reveal.js';
 import { MarkdownText } from '../visual/document.js';
 import { others } from '../visual/others.js';
@@ -23,6 +25,7 @@ import { stay } from '../visual/patch.js';
 import { readBlocks, Unsupported } from '../visual/read.js';
 import { levelOf, pasted, schemaFor } from '../visual/schema.js';
 import { breakCell, busy, can, cellAt, cellPos, cellText, change, grow, insertTable, intoCell, kept, nextCell, onlyTable, readCells, tableOf, tables, unmerge, type TableAction } from '../visual/table.js';
+import { drop, fill, spots, wait, waiting } from '../visual/waiting.js';
 import { CellView, TableView, type TableWords } from '../visual/views.js';
 import { RtVisualComponent } from './rt-visual.html';
 
@@ -50,6 +53,9 @@ export class RtVisual extends RtVisualComponent {
   #left: ReturnType<typeof setTimeout> | undefined;
   /** the room the buttons take above the keyboard, as told to the page */
   #docked = 0;
+  /** the card stays away: the writer is typing, or has closed it */
+  #quiet = false;
+  #frame = 0;
 
   get #mode(): 'visual' | 'markdown' {
     return ((this.state.chosen || this.props.mode) === 'markdown' ? 'markdown' : 'visual');
@@ -57,7 +63,7 @@ export class RtVisual extends RtVisualComponent {
 
   connected() {
     const signal = this.#stop.signal;
-    const { host, panel, check } = this.refs;
+    const { host, panel, check, card } = this.refs;
     this.#allow = JSON.stringify([this.props.allow, this.props.levels]);
     this.#view = new EditorView(host, {
       state: this.#fresh(this.props.value),
@@ -79,12 +85,28 @@ export class RtVisual extends RtVisualComponent {
         this.#view.updateState(this.#view.state.apply(tr));
         if (tr.docChanged && !tr.getMeta('value')) {
           if (this.state.merged && !this.#pasting) this.state.merged = false;
+          if (this.state.refused) this.state.refused = '';
+          this.#quiet = !imageAt(this.#view.state);
           this.#send();
-        }
+        } else if (tr.selectionSet && !tr.docChanged) this.#quiet = false;
+        this.#waits();
         this.#follow();
         this.#say();
       },
       handleScrollToSelection: () => { this.#reveal(); return true; },
+      handleDOMEvents: {
+        paste: (_, e) => this.#came(e, e.clipboardData, this.#view.state.selection.from),
+        drop: (view, e) => !view.dragging && this.#came(e, e.dataTransfer, view.posAtCoords({ left: e.clientX, top: e.clientY })?.pos ?? view.state.selection.from),
+      },
+      // a click on what is selected already changes nothing, but brings its card back
+      handleClick: () => {
+        setTimeout(() => {
+          if (this.#stop.signal.aborted) return;
+          this.#quiet = false;
+          this.#dock();
+        });
+        return false;
+      },
       transformPastedHTML: pasted,
       transformPasted: (slice, view) => {
         if (!this.#schema.nodes.table) return slice;
@@ -118,16 +140,17 @@ export class RtVisual extends RtVisualComponent {
       // a button leaves the selection in the text
       const el = e.target as Element;
       if (this.refs.toolbar.contains(el) && !el.closest('select, input')) e.preventDefault();
-      else if (el.closest('button:is([data-rt-command], [data-rt-handle], [data-rt-grow], [data-rt-cell], [data-rt-menu], [data-rt-action])')) e.preventDefault();
+      else if (el.closest('button:is([data-rt-command], [data-rt-handle], [data-rt-grow], [data-rt-cell], [data-rt-menu], [data-rt-action])') || card.contains(el)) e.preventDefault();
     }, { signal });
     this.root.addEventListener('click', (e) => {
-      const el = (e.target as Element).closest<HTMLElement>('[data-rt-command], [data-rt-link], [data-rt-mode], [data-rt-handle], [data-rt-grow], [data-rt-cell], [data-rt-menu], [data-rt-action], [data-rt-size]');
+      const el = (e.target as Element).closest<HTMLElement>('[data-rt-command], [data-rt-link], [data-rt-mode], [data-rt-handle], [data-rt-grow], [data-rt-cell], [data-rt-menu], [data-rt-action], [data-rt-size], [data-rt-card]');
       if (!el || !this.root.contains(el) || (el as HTMLButtonElement).disabled) return;
       if (el.dataset.rtMode) this.#show(el.dataset.rtMode as 'visual' | 'markdown');
       else if (el.dataset.rtCommand && this.refs.toolbar.contains(el)) { if (el.tagName !== 'SELECT') this.#press(el.dataset.rtCommand); }
-      else if (el.dataset.rtLink === 'set') this.#setLink();
-      else if (el.dataset.rtLink === 'remove') { this.#run(unlink); this.#closeLink(); }
-      else if (el.dataset.rtLink === 'cancel') this.#closeLink();
+      else if (el.dataset.rtLink === 'set') this.#set();
+      else if (el.dataset.rtLink === 'remove') { this.#run(unlink); this.#closeForm(); }
+      else if (el.dataset.rtLink === 'cancel') this.#closeForm();
+      else if (el.dataset.rtCard) this.#onCard(el.dataset.rtCard);
       else this.#inTable(el);
     }, { signal });
     this.#menus(signal);
@@ -141,11 +164,31 @@ export class RtVisual extends RtVisualComponent {
       if (el.dataset.rtCommand === 'style') this.#run(setStyle(this.#schema, el.value));
     }, { signal });
     panel.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') this.#closeLink();
-      else if (e.key === 'Enter' && !(e.target as Element).closest('button')) this.#setLink();
+      if (e.key === 'Escape') this.#closeForm();
+      else if (e.key === 'Enter' && !(e.target as Element).closest('button')) this.#set();
       else return;
       e.preventDefault();
     }, { signal });
+    card.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      this.#view.focus();
+      this.#hush();
+    }, { signal });
+    // (a picture that has come is larger than its place was)
+    host.addEventListener('load', () => this.state.card && !this.#fingers && this.#put(), { signal, capture: true });
+    for (const type of ['scroll', 'resize']) globalThis.addEventListener(type, () => this.state.card && !this.#fingers && this.#put(), { signal, capture: true, passive: true });
+    // files nobody took, neither the editor nor the app around it: said, and not opened by the browser in the page's place
+    for (const type of ['paste', 'drop'] as const) {
+      globalThis.addEventListener(type, (e) => {
+        const data = e instanceof ClipboardEvent ? e.clipboardData : (e as DragEvent).dataTransfer;
+        if (e.defaultPrevented || !host.contains(e.target as globalThis.Node) || this.#view.dragging) return;
+        const [file] = filesOf(data);
+        if (!file) return;
+        e.preventDefault();
+        this.state.refused = file.name;
+      }, { signal });
+    }
     check.addEventListener('focus', () => this.#view.focus(), { signal });
     host.addEventListener('focusin', () => this.#say(), { signal });
     this.root.addEventListener('focusin', () => this.#dock(), { signal });
@@ -165,6 +208,9 @@ export class RtVisual extends RtVisualComponent {
       if (e.target !== this.root || this.#mode === 'markdown') return;
       const { markdown, block } = (e as CustomEvent<RtInsert>).detail;
       if (this.#insert(markdown, !!block)) e.preventDefault();
+    }, { signal });
+    this.root.addEventListener('rt-place', (e) => {
+      if (e.target === this.root && this.#stand((e as CustomEvent<RtPlaced>).detail)) e.preventDefault();
     }, { signal });
   }
 
@@ -196,6 +242,7 @@ export class RtVisual extends RtVisualComponent {
     this.#stop.abort();
     clearTimeout(this.#mend);
     clearTimeout(this.#left);
+    cancelAnimationFrame(this.#frame);
     this.#tell(0);
     this.#view.destroy();
   }
@@ -232,14 +279,17 @@ export class RtVisual extends RtVisualComponent {
           'Shift-Enter': chainCommands(breakCell, exitCode, newLine),
           Backspace: plainAtStart,
           ArrowRight: afterCode,
+          Escape: () => !!this.state.card && (this.#hush(), true),
           'Alt-ArrowUp': move(-1), 'Alt-ArrowDown': move(1),
           Tab: chainCommands(nextCell(1), ...(li ? [sinkListItem(li)] : [])), 'Shift-Tab': chainCommands(nextCell(-1), ...(li ? [liftListItem(li)] : [])),
         }),
         keymap(baseKeymap),
         gapCursor(),
+        dropCursor({ color: false, class: 'rt-drop' }),
         tidy(),
         ...(s.nodes.table ? [tableEditing({ allowTableNodeSelection: true }), tables()] : []),
         others,
+        waiting,
       ],
     });
     // a line after a table to write in, which is not in the markdown
@@ -314,7 +364,7 @@ export class RtVisual extends RtVisualComponent {
 
   #show(mode: 'visual' | 'markdown') {
     this.state.chosen = mode;
-    this.state.linking = false;
+    this.state.form = '';
     this.#dock();
     this.emit('mode', mode);
     if (mode === 'visual') {
@@ -339,7 +389,7 @@ export class RtVisual extends RtVisualComponent {
       const name = el.dataset.rtCommand!;
       if (name === 'style') (el as HTMLSelectElement).value = style;
       else if (Object.hasOwn(STEPS, name)) el.setAttribute('aria-disabled', String(!this.#step(name)));
-      else if (name !== 'divider') el.setAttribute('aria-pressed', String(on.has(name) || name === `h${style}`));
+      else if (name !== 'divider' && name !== 'file') el.setAttribute('aria-pressed', String(on.has(name) || name === `h${style}`));
     }
     // what a cell cannot be or have in it
     for (const name of ['style', 'bulletList', 'orderedList', 'taskList', 'quote', 'codeBlock', 'heading']) {
@@ -364,6 +414,7 @@ export class RtVisual extends RtVisualComponent {
     else if (name === 'table') this.#newTable();
     else if (Object.hasOwn(STEPS, name)) this.#run(this.#command(name));
     else if (name === 'link') this.#openLink();
+    else if (name === 'file') this.#choose();
   }
 
   /** What a button does that is no format: it can be done, or not. */
@@ -378,18 +429,21 @@ export class RtVisual extends RtVisualComponent {
     return name === 'undo' ? undoDepth(state) > 0 : name === 'redo' ? redoDepth(state) > 0 : this.#command(name)(state);
   }
 
+  #read(markdown: string): Node[] {
+    const s = this.#schema;
+    try {
+      return readBlocks(s, markdown);
+    } catch (e) {
+      if (!(e instanceof Unsupported)) throw e;
+      return [s.nodes.markdown!.create(null, s.text(markdown))];
+    }
+  }
+
   /** `markdown` in at the cursor, wherever the focus is. */
   #insert(markdown: string, block: boolean): boolean {
     if (this.props.disabled) return false;
     const { state } = this.#view;
-    const s = this.#schema;
-    let nodes: Node[];
-    try {
-      nodes = readBlocks(s, markdown);
-    } catch (e) {
-      if (!(e instanceof Unsupported)) throw e;
-      nodes = [s.nodes.markdown!.create(null, s.text(markdown))];
-    }
+    const nodes = this.#read(markdown);
     if (!nodes.length) return true;
     if (state.selection.$from.parent.type.spec.code && !block) {
       this.#view.dispatch(state.tr.insertText(markdown));
@@ -461,10 +515,21 @@ export class RtVisual extends RtVisualComponent {
     if (seen) this.root.style.setProperty('--rt-keyboard', `${Math.max(0, Math.round(innerHeight - seen.height * seen.scale - seen.offsetTop))}px`);
   }
 
+  /** a finger writes: the buttons are above the keyboard */
+  get #fingers(): boolean {
+    return !!this.#finger?.matches && 'showPopover' in this.refs.toolbar;
+  }
+
+  /** how high what stands above the keyboard is */
+  #height(on = true): number {
+    const { toolbar, panel, card } = this.refs;
+    return !on ? 0 : this.state.form ? panel.offsetHeight : toolbar.offsetHeight + (this.state.card ? card.offsetHeight : 0);
+  }
+
   /** The buttons for where the writer is; for a finger, above the keyboard while one writes: the link's fields, when they are asked for. */
   #dock() {
     const { toolbar, panel, cells, host } = this.refs;
-    const finger = !!this.#finger?.matches && 'showPopover' in toolbar;
+    const finger = this.#fingers;
     const { state } = this.#view, list = !!listAt(state.selection.$from), table = !!cellAt(state);
     let changed = cells.hidden !== !(table && this.#small);
     cells.hidden = !(table && this.#small);
@@ -474,14 +539,16 @@ export class RtVisual extends RtVisualComponent {
     }
     for (const el of [toolbar, panel]) if (el.popover !== (finger ? 'manual' : null)) el.popover = finger ? 'manual' : null;
     clearTimeout(this.#left);
-    if (!finger) { this.#tell(0); return; }
+    const at = () => this.#mode === 'visual' && !this.props.disabled && this.root.contains(document.activeElement);
+    if (!finger) { this.#tell(0); this.#showCard(at()); return; }
     // what is for this place is at the start of the row
     if (changed) toolbar.scrollLeft = 0;
     const show = (on: boolean) => {
       if (on && !this.#docked) this.#keyboard();
-      const { linking } = this.state;
-      for (const [el, open] of [[toolbar, on && !linking], [panel, on && linking]] as const) if (el.matches(':popover-open') !== open) el.togglePopover(open);
-      this.#tell(on ? (linking ? panel : toolbar).offsetHeight : 0);
+      const form = !!this.state.form;
+      for (const [el, open] of [[toolbar, on && !form], [panel, on && form]] as const) if (el.matches(':popover-open') !== open) el.togglePopover(open);
+      this.#showCard(on);
+      this.#tell(this.#height(on));
       if (!on) host.style.removeProperty('--rt-room');
     };
     if (this.props.disabled || this.#mode === 'markdown') show(false);
@@ -621,44 +688,164 @@ export class RtVisual extends RtVisualComponent {
     e.stopPropagation();
   }
 
-  // Links ----------------------------------------------------------------------------------------------------------
+  // Links and pictures ---------------------------------------------------------------------------------------------
+
+  /** The fields for a link, or for what a picture shows. */
+  #open(form: 'link' | 'image', field: string) {
+    this.state.wrong = false;
+    this.state.form = form;
+    this.#dock();
+    requestAnimationFrame(() => this.refs.panel.querySelector<HTMLElement>(field)?.focus());
+  }
 
   #openLink() {
-    if (this.state.linking) return this.#closeLink();
+    if (this.state.form) return this.#closeForm();
     if (this.props.disabled) return;
     const { state } = this.#view;
     if (state.selection.$from.parent.type.spec.code) return;
-    const link = linkAt(state);
+    const link = linkAt(state), text = linkText(state);
     const known = link && this.props.links?.some((l) => l.value === link.href);
     const selected = state.doc.textBetween(state.selection.from, state.selection.to, ' ').trim();
     this.state.to = known ? link.href : '';
     // an address that is selected is where the link leads
     this.state.href = link && !known ? link.href.replace(/^(mailto|tel):/, '') : !link && address(selected, true) ? selected : '';
-    this.state.wrong = false;
-    this.state.linking = true;
-    this.#dock();
-    requestAnimationFrame(() => this.refs.panel.querySelector<HTMLElement>(this.props.links?.length && !this.state.href ? 'select' : 'input')?.focus());
+    this.state.named = text !== undefined;
+    this.state.words = text ?? '';
+    this.#open('link', this.props.links?.length && !this.state.href ? 'select' : 'input');
   }
 
-  #closeLink() {
-    this.state.linking = false;
+  #closeForm() {
+    this.state.form = '';
     this.state.wrong = false;
     this.#view.focus();
     this.#dock();
   }
 
-  #setLink() {
-    const { to, href } = this.state;
+  #set() {
+    if (this.state.form === 'image') {
+      this.#run(describe(this.state.words.trim()));
+      this.#closeForm();
+      return;
+    }
+    const { to, href, named, words } = this.state;
     const target = to || address(href, this.props.complete);
     if (!target) {
       this.state.wrong = true;
       this.refs.panel.querySelector('input')?.focus();
       return;
     }
-    // nothing selected: the link says where it leads
+    // without a text the link says where it leads
     const name = to ? (this.props.links?.find((l) => l.value === to)?.label.replace(/^.* › /, '') ?? to) : href.trim();
-    this.#run(setLink(target, name));
-    this.#closeLink();
+    this.#run(setLink(target, name, named && words.trim() ? words : ''));
+    this.#closeForm();
+  }
+
+  /** The card at the link the cursor is in, or at the picture that is selected; while one types there is none. */
+  #showCard(on: boolean) {
+    const { card } = this.refs, { state } = this.#view;
+    if (!('showPopover' in card)) return;
+    const image = imageAt(state), link = state.selection.empty ? linkAt(state) : undefined;
+    const kind = !on || this.#quiet || this.state.form ? '' : image ? 'image' : link ? 'link' : '';
+    if (kind === 'image') this.state.says = image!.attrs.alt as string;
+    else if (kind) {
+      const own = this.props.lead?.(link!.href), place = this.props.links?.find((l) => l.value === link!.href);
+      const lead: RtLead = own ?? (place ? { name: place.label } : { href: link!.href });
+      this.state.says = lead.name || link!.href;
+      this.state.opens = lead.href && OPENS.test(lead.href) ? lead.href : '';
+    }
+    this.state.card = kind;
+    if (card.matches(':popover-open') === !kind) card.togglePopover(!!kind);
+    cancelAnimationFrame(this.#frame);
+    // once it is drawn
+    if (kind) this.#frame = requestAnimationFrame(() => (this.#fingers ? this.#tell(this.#height()) : this.#put()));
+    if (kind) this.#put();
+  }
+
+  /** The card under its link or picture, or over it where there is more room; for a finger above the buttons. */
+  #put() {
+    const { card, toolbar } = this.refs, { state } = this.#view;
+    if (this.#fingers) { card.style.setProperty('--rt-tools', `${toolbar.offsetHeight}px`); return; }
+    const link = linkAt(state), node = imageAt(state) && this.#view.nodeDOM(state.selection.from);
+    let at: { left: number; top: number; bottom: number };
+    if (node instanceof Element) at = node.getBoundingClientRect();
+    else {
+      const here = this.#view.coordsAtPos(state.selection.head), start = link && this.#view.coordsAtPos(link.from);
+      at = { left: start && Math.abs(start.top - here.top) < 4 ? start.left : here.left, top: here.top, bottom: here.bottom };
+    }
+    const box = this.#view.dom.getBoundingClientRect(), own = card.getBoundingClientRect();
+    const under = at.bottom + 6, over = at.top - 6 - own.height, low = innerHeight - own.height - 8;
+    card.style.left = `${Math.max(8, Math.min(at.left, innerWidth - own.width - 8))}px`;
+    card.style.top = `${under <= low ? under : over >= 8 ? over : low}px`;
+    // scrolled away
+    card.style.visibility = at.bottom < Math.max(0, box.top) || at.top > Math.min(innerHeight, box.bottom) ? 'hidden' : '';
+  }
+
+  #hush() {
+    this.#quiet = true;
+    this.#dock();
+  }
+
+  #onCard(what: string) {
+    if (this.props.disabled) return;
+    if (what === 'edit') this.#openLink();
+    else if (what === 'remove') this.#run(imageAt(this.#view.state) ? (s, d) => (d?.(s.tr.deleteSelection().scrollIntoView()), true) : unlink);
+    else if (what === 'describe') {
+      this.state.words = this.state.says;
+      this.#open('image', 'input');
+    } else if (what === 'replace') this.#choose(true);
+  }
+
+  // Files ----------------------------------------------------------------------------------------------------------
+
+  /** Files pasted or dropped: whether they are the editor's, or at least not to be read as a text. */
+  #came(e: Event, data: DataTransfer | null, pos: number): boolean {
+    const files = filesOf(data);
+    if (!files.length || e.defaultPrevented) return false;
+    if (this.props.files && !this.props.disabled) {
+      e.preventDefault();
+      this.#hand(files, pos);
+    }
+    return true;
+  }
+
+  /** The app is given the files, and each has its place in the text until it says what stands there. */
+  #hand(all: File[], pos: number, instead = false) {
+    const { files, refused } = sort(this.props.files ?? '', all);
+    this.state.refused = refused;
+    if (!files.length) return;
+    this.#view.dispatch(wait(this.#view.state.tr, files.map(({ id, file }) => ({ id, name: file.name, pos, instead }))));
+    this.emit('files', { files });
+  }
+
+  #choose(instead = false) {
+    const { files } = this.props;
+    if (!files || this.props.disabled) return;
+    const pictures = files.split(',').filter((a) => /^\s*(?:image\/|\*)/.test(a)).map((a) => (a.includes('/') ? a : 'image/*')).join();
+    // where the cursor is by then: somebody else's edit may move it while one looks for the file
+    choose(instead ? pictures : files, !instead, (all) => {
+      if (this.#stop.signal.aborted || !all.length) return;
+      const { state } = this.#view;
+      this.#hand(all, state.selection.from, instead && !!imageAt(state));
+    });
+  }
+
+  /** What stands for a file is known, or that it does not go in. */
+  #stand({ id, markdown, block }: RtPlaced): boolean {
+    const spot = spots(this.#view.state).find((s) => s.id === id);
+    const source = this.#mode === 'markdown' ? this.root.querySelector<HTMLElement>('.source [data-rt-editor]') : null;
+    if (spot && (markdown === null || source)) this.#view.dispatch(drop(this.#view.state.tr.setMeta('addToHistory', false), id));
+    // the markdown is shown by now, or it was then: at the cursor there
+    if (source) return !source.dispatchEvent(new CustomEvent<RtPlaced>('rt-place', { detail: { id, markdown, ...(block ? { block } : {}) }, cancelable: true }));
+    if (markdown === null) return true;
+    if (!spot) return this.#insert(markdown, !!block);
+    this.#view.dispatch(fill(this.#view.state, spot, this.#read(markdown), !!block));
+    return true;
+  }
+
+  /** Says which files are on their way. */
+  #waits() {
+    const names = spots(this.#view.state).map((s) => s.name).join(', ');
+    if (names !== this.state.waits) this.state.waits = names;
   }
 
   /** An address pasted over selected words links them. */
@@ -672,6 +859,9 @@ export class RtVisual extends RtVisualComponent {
 
 /** The buttons that do a step. In and out are the list's of the text's schema (#command). */
 const STEPS: Record<string, Command> = { undo, redo, moveUp: move(-1), moveDown: move(1), indent: () => false, outdent: () => false };
+
+/** The addresses the card opens; the app says of its own where they lead (`lead`). */
+const OPENS = /^(?:https?:|mailto:|tel:)|^(?:[/?]|\.\.?\/)(?![/\\])/i;
 
 /** With every line's end as the document has it. */
 const lf = (text: string) => text.replace(/\r\n/g, '\n');

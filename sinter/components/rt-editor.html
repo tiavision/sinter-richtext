@@ -20,12 +20,14 @@
   - text: the words, for another language (RtText; English by default).
   - cursors: others who write in the text (RtCursor), shown at their places in the markdown, by name and color.
   - its event `cursor`: where the writer is in the markdown (RtPlace), to tell the others; null when they leave.
+  - files / its event: the files the app takes (an `accept`), and those that were pasted, dropped or chosen; `placeFile`
+    puts in what stands for one, at the cursor.
   - slot preview: what the Preview shows; rendered only while it is shown.
   - slot toolbar: replaces the buttons; any element with `data-rt-command="bold"` (a CommandName) runs
     that command, so an app's own buttons keep the keys and the undo.
 -->
-<template data-sn-props="{ value: string; label: string; layout?: 'tabs' | 'split'; placeholder?: string; rows?: number; required?: boolean; disabled?: boolean; maxlength?: number; describedby?: string; invalid?: boolean; text?: Partial<RtText>; cursors?: RtCursor[] }" data-sn-emits="{ change: string; cursor: RtPlace | null }">
-  <div class="rt" data-rt-editor data-sn-state="{ tab: 'write', holding: false, held: '' }" data-sn-class="{ split: layout === 'split' }">
+<template data-sn-props="{ value: string; label: string; layout?: 'tabs' | 'split'; placeholder?: string; rows?: number; required?: boolean; disabled?: boolean; maxlength?: number; describedby?: string; invalid?: boolean; text?: Partial<RtText>; cursors?: RtCursor[]; files?: string }" data-sn-emits="{ change: string; cursor: RtPlace | null; files: RtFiles }">
+  <div class="rt" data-rt-editor data-sn-state="{ tab: 'write', holding: false, held: '', waits: '', refused: '' }" data-sn-class="{ split: layout === 'split' }">
     <div class="bar">
       <template data-sn-if="layout !== 'split'">
         <div class="tabs" role="tablist" data-sn-attr="{ 'aria-label': label }">
@@ -45,6 +47,7 @@
             <button type="button" data-rt-command="quote" data-sn-attr="{ 'aria-label': text?.quote ?? 'Quote', title: text?.quote ?? 'Quote' }">“</button>
             <button type="button" data-rt-command="code" class="mono" data-sn-attr="{ 'aria-label': text?.code ?? 'Code', title: (text?.code ?? 'Code') + ' (' + (text?.ctrl ?? 'Ctrl') + '+E)' }">&lt;/&gt;</button>
             <button type="button" data-rt-command="link" data-sn-attr="{ 'aria-label': text?.link ?? 'Link', title: (text?.link ?? 'Link') + ' (' + (text?.ctrl ?? 'Ctrl') + '+K)' }" data-sn-text="text?.link ?? 'Link'"></button>
+            <template data-sn-if="files"><button type="button" data-rt-command="file" data-sn-text="text?.file ?? 'File'"></button></template>
           </span>
           <span class="group">
             <button type="button" data-rt-command="bulletList" data-sn-attr="{ 'aria-label': text?.bulletList ?? 'Bulleted list', title: text?.bulletList ?? 'Bulleted list' }">•</button>
@@ -65,6 +68,10 @@
       <template data-sn-if="layout === 'split' || tab === 'preview'">
         <div class="preview" aria-live="off" data-sn-ref="preview" data-sn-attr="{ tabindex: layout === 'split' ? '0' : null, role: layout === 'split' ? 'region' : null, 'aria-label': layout === 'split' ? (text?.previewOf ? text.previewOf(label) : label + ': preview') : null }"><slot name="preview"><p class="empty" data-sn-text="text?.empty ?? 'Nothing to preview.'"></p></slot></div>
       </template>
+    </div>
+    <div role="status">
+      <template data-sn-if="waits"><small data-sn-text="text?.uploading ? text.uploading(waits) : 'Uploading ' + waits + '…'"></small></template>
+      <template data-sn-if="refused"><small class="refused" data-sn-text="text?.noFile ? text.noFile(refused) : refused + ' cannot be put in here.'"></small></template>
     </div>
   </div>
 </template>
@@ -174,5 +181,7 @@
   .others { position: relative; grid-area: 1 / 1; overflow: hidden; pointer-events: none; min-width: 0; min-height: 0; contain: size; }
   .others[hidden] { display: none; }
   .others > div { position: absolute; box-sizing: border-box; color: transparent; white-space: pre-wrap; overflow-wrap: break-word; }
+  .rt > [role='status'] small { display: block; padding: 0 12px 6px; }
+  .refused { color: light-dark(#b3261e, #ffb4ab); }
   .empty { opacity: 0.6; margin: 0; }
 </style>

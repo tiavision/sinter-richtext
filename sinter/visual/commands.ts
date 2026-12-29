@@ -230,8 +230,23 @@ export function linkAt(state: EditorState): { from: number; to: number; href: st
   return selection.to <= to ? { from, to, href: m.attrs.href as string, title: m.attrs.title as string | null } : undefined;
 }
 
-/** Links the link the selection is in, or what is selected, or `name` put in at the cursor. */
-export function setLink(href: string, name: string): Command {
+/** The text a link has or would get: the link's the selection is in, or what is selected; undefined where it is not text alone. */
+export function linkText(state: EditorState): string | undefined {
+  const { from, to } = linkAt(state) ?? state.selection;
+  if (!state.doc.resolve(from).sameParent(state.doc.resolve(to))) return undefined;
+  let text: string | undefined = '';
+  state.doc.nodesBetween(from, to, (n, pos) => {
+    if (n.isText) text = text === undefined ? undefined : text + n.text!.slice(Math.max(0, from - pos), to - pos);
+    else if (n.isInline) text = undefined;
+  });
+  return text;
+}
+
+/**
+ * Links the link the selection is in, or what is selected, or `name` put in at the cursor. With a `text` that is
+ * another than the one there, it stands in its place.
+ */
+export function setLink(href: string, name: string, text = ''): Command {
   return (state, dispatch) => {
     const type = state.schema.marks.link;
     const { selection } = state;
@@ -239,16 +254,27 @@ export function setLink(href: string, name: string): Command {
     const link = linkAt(state);
     const m = type.create({ href, title: link?.title ?? null });
     const tr = state.tr;
-    if (link) tr.removeMark(link.from, link.to, type).addMark(link.from, link.to, m);
-    else if (!selection.empty) tr.removeMark(selection.from, selection.to, type).addMark(selection.from, selection.to, m);
-    else {
-      tr.insert(selection.from, state.schema.text(name, m.addToSet(selection.$from.marks())));
-      tr.setSelection(TextSelection.create(tr.doc, selection.from + name.length));
-    }
+    const { from, to } = link ?? selection;
+    if (from === to || (text && text !== linkText(state))) {
+      const marks = from === to ? selection.$from.marks() : state.doc.nodeAt(from)!.marks.filter((x) => x.type.name !== 'wrap');
+      const put = text || name;
+      tr.replaceWith(from, to, state.schema.text(put, m.addToSet(marks)));
+      tr.setSelection(TextSelection.create(tr.doc, from + put.length));
+    } else tr.removeMark(from, to, type).addMark(from, to, m);
     dispatch?.(tr.scrollIntoView());
     return true;
   };
 }
+
+/** The picture that is selected. */
+export const imageAt = ({ selection }: EditorState): Node | undefined => (selection instanceof NodeSelection && selection.node.type.name === 'image' ? selection.node : undefined);
+
+/** What the picture selected shows, in words. */
+export const describe = (alt: string): Command => (state, dispatch) => {
+  if (!imageAt(state)) return false;
+  dispatch?.(state.tr.setNodeAttribute(state.selection.from, 'alt', alt));
+  return true;
+};
 
 export const unlink: Command = (state, dispatch) => {
   const link = linkAt(state);
