@@ -18,6 +18,7 @@ import { address } from '../visual/address.js';
 import { formats, insertDivider, insertNodes, leaveCode, linkAt, listAt, mark, plainAtStart, replaceBlocks, rules, setLink, setStyle, styleAt, toggleList, toggleQuote, tidy, unlink } from '../visual/commands.js';
 import { MarkdownText } from '../visual/document.js';
 import { others } from '../visual/others.js';
+import { stay } from '../visual/patch.js';
 import { readBlocks, Unsupported } from '../visual/read.js';
 import { levelOf, pasted, schemaFor } from '../visual/schema.js';
 import { breakCell, busy, can, cellAt, cellPos, cellText, change, grow, insertTable, intoCell, kept, nextCell, onlyTable, readCells, tableOf, tables, unmerge, type TableAction } from '../visual/table.js';
@@ -236,6 +237,7 @@ export class RtVisual extends RtVisualComponent {
     const { state } = this.#view;
     const tr = state.tr;
     this.#text.update(tr, value);
+    if (tr.docChanged) stay(tr, state.selection);
     // a format chosen for what is typed next stays chosen
     if (tr.docChanged) this.#view.dispatch(tr.setStoredMarks(state.storedMarks).setMeta('value', true).setMeta('addToHistory', false));
     this.#text.is(this.#view.state.doc, value);

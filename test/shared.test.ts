@@ -8,6 +8,7 @@ import { describe, expect, test } from 'vitest';
 import { mergeText, movePosition, textChanges } from '../sinter/text.js';
 import { mark, setStyle, tidy, toggleList, toggleQuote } from '../sinter/visual/commands.js';
 import { MarkdownText } from '../sinter/visual/document.js';
+import { stay } from '../sinter/visual/patch.js';
 import { schemaFor } from '../sinter/visual/schema.js';
 import { canon } from '../sinter/visual/write.js';
 
@@ -37,6 +38,7 @@ class Writer {
   take(value: string): this {
     const { tr } = this.state;
     this.text.update(tr, value);
+    stay(tr, this.state.selection);
     this.#apply(tr.setMeta('addToHistory', false));
     this.text.is(this.state.doc, value);
     this.value = value;
@@ -56,6 +58,20 @@ describe('what somebody else writes', () => {
     expect(page().at('Some', 2).take(PAGE.replace('words', 'XXwords')).line).toBe('So|me text here, and bold XXwords.');
     expect(page().at('words', 3).take(PAGE.replace('Some', 'Here is some')).line).toBe('Here is some text here, and bold wor|ds.');
     expect(page().at(' here', 2).take(PAGE.replace('Some', 'A').replace('words', 'letters')).line).toBe('A text h|ere, and bold letters.');
+  });
+  test('right at the cursor stays behind it: two who write at one place do not mix their letters', () => {
+    const [ann, bob] = [new Writer('one end'), new Writer('one end')];
+    ann.at('one ');
+    bob.at('one ');
+    for (let i = 0; i < 4; i++) {
+      bob.take(ann.type('a').value);
+      ann.take(bob.type('b').value);
+    }
+    expect(ann.line).toBe('one bbbbaaaa|end');
+    expect(bob.line).toBe('one bbbb|aaaaend');
+    // in an empty text, and at its end
+    expect(new Writer('').take('x').line).toBe('|x');
+    expect(new Writer('one').at('one').take('one two').line).toBe('one| two');
   });
   test('a format put on the word the cursor is in, or taken away', () => {
     expect(page().at('here', 2).take(PAGE.replace('here', '**here**')).line).toBe('Some text he|re, and bold words.');
