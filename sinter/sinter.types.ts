@@ -22,6 +22,13 @@ export interface RtEntry {
   label: string;
 }
 
+/** A language of code: what stands after the ``` of its block, other words for it (`js` for `javascript`), and its name. */
+export interface RtLanguage {
+  value: string;
+  label: string;
+  also?: string[];
+}
+
 /** A place in the markdown: the letters before it. `from` is where a selection began, `to` where the cursor is. */
 export interface RtPlace { from: number; to: number }
 
@@ -75,6 +82,10 @@ export interface RtText {
   paragraph: string;
   headingOf: (level: number) => string;
   codeBlock: string;
+  /** the languages of a block of code (`languages`) */
+  language: string;
+  /** … none of them */
+  noLanguage: string;
   /** the button to the markdown, and the heading of a block shown as its markdown: "Markdown" */
   markdown: string;
   /** the button back: "Show as text" */

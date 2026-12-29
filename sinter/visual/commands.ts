@@ -5,6 +5,7 @@ import { Fragment, Slice, type Mark, type MarkType, type Node, type NodeType, ty
 import { liftListItem, sinkListItem, wrapInList } from 'prosemirror-schema-list';
 import { AllSelection, NodeSelection, Selection, TextSelection, Plugin, type Command, type EditorState } from 'prosemirror-state';
 import { CellSelection } from 'prosemirror-tables';
+import type { RtLanguage } from '../sinter.types.js';
 import { address } from './address.js';
 import { levelOf } from './schema.js';
 import { cellAt, change, topPlace } from './table.js';
@@ -57,6 +58,30 @@ export function setStyle(s: Schema, value: string): Command {
   // a heading stands on its own: out of the list first
   return type.name === 'heading' ? chain(oneLine, repeat(liftListItem(s.nodes.list_item ?? s.nodes.paragraph!)), set) : set;
 }
+
+/** The language among `all` that `info` names, what stands after the ``` of a block. */
+export const languageOf = (info: string, all: RtLanguage[] = []): RtLanguage | undefined => {
+  const word = /^[^\s,{]*/.exec(info)![0].toLowerCase();
+  return word ? all.find((l) => l.value.toLowerCase() === word || l.also?.includes(word)) : undefined;
+};
+
+/** Enter after the name of a language that is all a block of code has, as after ```js: it is the block's. */
+export const nameLanguage = (all: RtLanguage[] | undefined): Command => ({ selection: { $from, empty }, tr }, dispatch) => {
+  const pre = $from.parent, text = pre.textContent;
+  if (!empty || pre.type.name !== 'code_block' || pre.attrs.info || $from.parentOffset !== text.length || text.includes('\n')) return false;
+  const lang = languageOf(text, all);
+  if (!lang || /[\s,{]/.test(text)) return false;
+  dispatch?.(tr.delete($from.start(), $from.pos).setNodeMarkup($from.before(), null, { ...pre.attrs, info: text }));
+  return true;
+};
+
+/** Enter right after typed backticks that made a block of code: it ended their line, and is no empty line in the code. */
+export const endFence: Command = (state, dispatch) => {
+  const { $from } = state.selection, made = state.plugins.find((p) => (p.spec as { isInputRules?: boolean }).isInputRules)?.getState(state) as unknown;
+  if (!made || $from.parent.type.name !== 'code_block' || $from.parent.content.size) return false;
+  dispatch?.(state.tr.setSelection(state.selection));
+  return true;
+};
 
 /** Where the selection starts in the text: with everything selected (Ctrl+A), in the first line. */
 const startOf = ({ selection, doc }: EditorState): ResolvedPos => (selection instanceof AllSelection ? Selection.atStart(doc).$from : selection.$from);

@@ -32,6 +32,8 @@ const GERMAN: RtText = {
   paragraph: 'Fließtext',
   headingOf: (level) => `Überschrift ${level}`,
   codeBlock: 'Quelltextblock',
+  language: 'Sprache',
+  noLanguage: 'Keine Sprache',
   markdown: 'Als "Markdown"',
   visual: 'Als Text zeigen',
   leadsTo: 'Führt zu',

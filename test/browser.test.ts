@@ -575,6 +575,39 @@ test('visual: what is put in comes from one menu, by its button or by typing /',
   await check();
 });
 
+test('visual: a block of code has a language, chosen at the block or typed after the three backticks', async () => {
+  const { page: p, check } = await open('visual.html');
+  await p.waitForSelector(`${TEXT} h1`);
+  await clear(p);
+  const LANG = `${TEXT} .language`;
+  await p.keyboard.type('```\nlet a');
+  expect(await p.$$eval(`${LANG} option`, (l) => l.map((e) => e.textContent))).toEqual(['No language', 'JavaScript', 'Python']);
+  await p.selectOption(LANG, 'python');
+  expect((await draft(p))!.trim()).toBe('```python\nlet a\n```');
+  // the cursor is where it was
+  await p.keyboard.type(' = 1');
+  expect((await draft(p))!.trim()).toBe('```python\nlet a = 1\n```');
+  await p.keyboard.press(`${MOD}+z`);
+  expect(await p.textContent(`${TEXT} pre`)).toBe('let a');
+  expect(await p.$eval(LANG, (s) => (s as HTMLSelectElement).value)).toBe('');
+  await clear(p);
+  await p.keyboard.type('```js\nx');
+  expect((await draft(p))!.trim()).toBe('```js\nx\n```');
+  expect(await p.$eval(LANG, (s) => (s as HTMLSelectElement).value)).toBe('javascript');
+  // one from a page, which the app does not name
+  await clear(p);
+  await pasteInto(p, { 'text/html': '<pre><code class="hljs language-rust">fn a()</code></pre>', 'text/plain': 'fn a()' });
+  expect((await draft(p))!.trim()).toBe('```rust\nfn a()\n```');
+  expect(await p.$eval(LANG, (s) => (s as HTMLSelectElement).selectedOptions[0]!.text)).toBe('rust');
+  await p.selectOption(LANG, '');
+  expect((await draft(p))!.trim()).toBe('```\nfn a()\n```');
+  // an app that names none
+  await p.click('#list p');
+  await insert(p, '#list', 'codeBlock');
+  expect(await p.isVisible('#list .language')).toBe(false);
+  await check();
+});
+
 test('visual: the same buttons work on the markdown', async () => {
   const { page: p, check } = await open('visual.html');
   await p.waitForSelector(`${TEXT} h1`);

@@ -29,6 +29,8 @@
   - files: the files the app takes, as an `<input type="file">`'s `accept`; its event `files` hands over those that were
     pasted, dropped or chosen, and `placeFile` says what stands in the text for each. Without it a file is the app's
     business (it is said that it cannot be put in here, unless the app took the paste or the drop).
+  - languages: the languages a block of code can have (RtLanguage), chosen at the block; without them a block keeps what
+    its markdown says, and nothing is shown.
   - entries / its event `entry`: what the app adds to the menu of the button "+" and of a typed `/` (RtEntry); the event
     says which one was chosen, and the app puts it in with `insertMarkdown`. One whose id is the editor's own (`file`,
     `table`, `quote`, `codeBlock`, `divider`) stands in its place.
@@ -39,7 +41,7 @@
     a <select data-rt-command="style"> with the values p, 1 to 6 and code says what the line is. One with
     `data-rt-touch` is there on a touch screen only: anywhere, or only in a list (`list`) or outside of one (`text`).
 -->
-<template data-sn-props="{ value: string; label: string; mode?: 'visual' | 'markdown'; fixed?: boolean; allow?: RtFormat[]; levels?: number[]; links?: RtLink[]; complete?: boolean; layout?: 'tabs' | 'split'; placeholder?: string; rows?: number; required?: boolean; disabled?: boolean; maxlength?: number; describedby?: string; invalid?: boolean; text?: Partial<RtText>; cursors?: RtCursor[]; lead?: (href: string) => RtLead | null; files?: string; entries?: RtEntry[] }" data-sn-emits="{ entry: string; change: string; cursor: RtPlace | null; mode: 'visual' | 'markdown'; files: RtFiles }">
+<template data-sn-props="{ value: string; label: string; mode?: 'visual' | 'markdown'; fixed?: boolean; allow?: RtFormat[]; levels?: number[]; links?: RtLink[]; languages?: RtLanguage[]; complete?: boolean; layout?: 'tabs' | 'split'; placeholder?: string; rows?: number; required?: boolean; disabled?: boolean; maxlength?: number; describedby?: string; invalid?: boolean; text?: Partial<RtText>; cursors?: RtCursor[]; lead?: (href: string) => RtLead | null; files?: string; entries?: RtEntry[] }" data-sn-emits="{ entry: string; change: string; cursor: RtPlace | null; mode: 'visual' | 'markdown'; files: RtFiles }">
   <div class="rv" data-rt-editor data-sn-state="{ chosen: '', form: '', named: false, words: '', card: '', says: '', opens: '', waits: '', refused: '', inLink: false, to: '', href: '', wrong: false, over: 0, merged: false, menu: '', menuOf: '', popId: 0, now: '', items: [], busy: '', sheet: false, across: 0, down: 0, squares: [] }">
     <div class="field" data-sn-class="{ off: disabled, md: (chosen || mode) === 'markdown' }">
       <div class="bar" data-sn-ref="bar" data-sn-class="{ alone: fixed }">
@@ -277,6 +279,13 @@
   .ProseMirror code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.9em; background: var(--rt-soft); border-radius: 4px; padding: 0.1em 0.3em; }
   .ProseMirror pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.9em; background: var(--rt-soft); border-radius: 4px; padding: var(--tm-space-sm, 8px) 10px; white-space: pre-wrap; }
   .ProseMirror pre code { background: none; padding: 0; font-size: 1em; }
+  /* a block of code, with its language over it */
+  .ProseMirror .code { background: var(--rt-soft); border-radius: 4px; }
+  .ProseMirror .code pre { background: none; margin: 0; }
+  .ProseMirror .code .language { display: block; margin-inline-start: auto; width: auto; max-width: 100%; min-height: 2em; padding: 0 4px; font: inherit; font-size: 0.8em; color: inherit; opacity: 0.75; background: none; border: 1px solid transparent; border-radius: 4px; cursor: pointer; }
+  .ProseMirror .code .language:is(:hover, :focus-visible) { opacity: 1; border-color: var(--rt-line); }
+  .ProseMirror .code .language[hidden] { display: none; }
+  .ProseMirror .code .language:not([hidden]) + pre { padding-top: 0; }
   .ProseMirror pre[data-rt-markdown] { background: none; border: 1px dashed var(--rt-line); }
   .ProseMirror pre[data-rt-markdown]::before { content: var(--rt-markdown, 'Markdown'); display: block; font-family: system-ui, sans-serif; font-size: 0.8em; opacity: 0.7; user-select: none; }
   .ProseMirror blockquote { border-inline-start: 3px solid var(--rt-line); padding-inline-start: 0.9em; }
@@ -369,7 +378,7 @@
     .tools:popover-open { flex-wrap: nowrap; padding: 2px 6px calc(2px + env(safe-area-inset-bottom, 0px)); overflow: auto hidden; overscroll-behavior: contain; scrollbar-width: none; }
     .tools > *, .tools .group { flex: none; flex-wrap: nowrap; }
     .bar button, .switch, .link button { min-width: 44px; min-height: 44px; }
-    .bar select { min-height: 44px; font-size: 16px; }
+    .bar select, .ProseMirror .code .language { min-height: 44px; font-size: 16px; }
     /* a phone zooms into a field with smaller letters */
     .link input, .link select { min-height: 44px; font-size: 16px; }
     .card { inset: auto 0 calc(var(--rt-keyboard, 0px) + var(--rt-tools, 0px)) 0; width: auto; max-width: none; border-width: 1px 0 0; border-radius: 0; box-shadow: none; }

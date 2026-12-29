@@ -3,7 +3,7 @@
 import { dropCursor } from 'prosemirror-dropcursor';
 import { baseKeymap, chainCommands, exitCode } from 'prosemirror-commands';
 import { gapCursor } from 'prosemirror-gapcursor';
-import { history, redo, redoDepth, undo, undoDepth } from 'prosemirror-history';
+import { closeHistory, history, redo, redoDepth, undo, undoDepth } from 'prosemirror-history';
 import { undoInputRule } from 'prosemirror-inputrules';
 import { keymap } from 'prosemirror-keymap';
 import { Fragment, Slice, type Node, type Schema } from 'prosemirror-model';
@@ -20,7 +20,7 @@ import { roving } from '../roving.js';
 import type { RtLead, RtPlace } from '../sinter.types.js';
 import { mergeText } from '../text.js';
 import { address } from '../visual/address.js';
-import { afterCode, describe, formats, imageAt, insertDivider, insertNodes, leaveCode, linkAt, linkText, linkBefore, listAt, mark, move, pasteLink, plainAtStart, replaceBlocks, rules, setLink, setStyle, sink, styleAt, toggleList, toggleQuote, tidy, unlink } from '../visual/commands.js';
+import { afterCode, describe, endFence, formats, imageAt, insertDivider, insertNodes, languageOf, leaveCode, linkAt, linkText, linkBefore, listAt, mark, move, nameLanguage, pasteLink, plainAtStart, replaceBlocks, rules, setLink, setStyle, sink, styleAt, toggleList, toggleQuote, tidy, unlink } from '../visual/commands.js';
 import { reveal } from '../visual/reveal.js';
 import { MarkdownText } from '../visual/document.js';
 import { others } from '../visual/others.js';
@@ -101,6 +101,7 @@ export class RtVisual extends RtVisualComponent {
       },
       nodeViews: {
         list_item: (node, view, pos) => new Item(node, view, pos as () => number | undefined, this.props.text?.done ?? 'Done'),
+        code_block: (node, view, pos) => new Code(node, view, pos as () => number | undefined, (select, info) => this.#languages(select, info)),
         table: (node) => new TableView(node, this.#words()),
         table_cell: (node) => new CellView(node, this.#words()),
       },
@@ -288,9 +289,24 @@ export class RtVisual extends RtVisualComponent {
     const { text } = this.props;
     for (const box of this.refs.host.querySelectorAll('.box')) box.setAttribute('aria-label', text?.done ?? 'Done');
     this.#nameTables();
+    for (const el of this.refs.host.querySelectorAll<HTMLSelectElement>('.language')) this.#languages(el, el.dataset.rtInfo ?? '');
     // set here, as a strict CSP refuses a style attribute
     if (text?.markdown) this.refs.host.style.setProperty('--rt-markdown', JSON.stringify(text.markdown));
     else this.refs.host.style.removeProperty('--rt-markdown');
+  }
+
+  /** The languages of a block of code to choose from, with the one it has. */
+  #languages(select: HTMLSelectElement, info: string) {
+    const { languages: all = [], text, disabled } = this.props, own = languageOf(info, all);
+    select.dataset.rtInfo = info;
+    select.hidden = !all.length;
+    select.disabled = !!disabled;
+    select.setAttribute('aria-label', text?.language ?? 'Language');
+    const options = [new Option(text?.noLanguage ?? 'No language', ''), ...all.map((l) => new Option(l.label, l.value))];
+    // one the app does not know stays
+    if (info && !own) options.push(new Option(info, info));
+    select.replaceChildren(...options);
+    select.value = own?.value ?? info;
   }
 
   disconnected() {
@@ -333,7 +349,7 @@ export class RtVisual extends RtVisualComponent {
           'Mod-z': undo, 'Mod-y': redo, 'Shift-Mod-z': redo,
           'Mod-b': mark(s, 'bold'), 'Mod-i': mark(s, 'italic'), 'Mod-e': mark(s, 'code'),
           'Mod-k': () => !!s.marks.link && (this.#openLink(), true),
-          Enter: chainCommands(breakCell, replaceBlocks, leaveCode, ...(li ? [split] : [])),
+          Enter: chainCommands(breakCell, endFence, (state, d) => nameLanguage(this.props.languages)(state, d), replaceBlocks, leaveCode, ...(li ? [split] : [])),
           'Shift-Enter': chainCommands(breakCell, exitCode, newLine),
           // what typing just made of itself is again what was typed
           Backspace: chainCommands(undoInputRule, plainAtStart),
@@ -1119,6 +1135,50 @@ const OPENS = /^(?:https?:|mailto:|tel:)|^(?:[/?]|\.\.?\/)(?![/\\])/i;
 
 /** With every line's end as the document has it. */
 const lf = (text: string) => text.replace(/\r\n/g, '\n');
+
+/** A block of code, with its language over it, where the app names some. */
+class Code implements NodeView {
+  dom: HTMLElement;
+  contentDOM: HTMLElement;
+  #node: Node;
+  #select: HTMLSelectElement;
+  #draw: (select: HTMLSelectElement, info: string) => void;
+
+  constructor(node: Node, view: EditorView, pos: () => number | undefined, draw: (select: HTMLSelectElement, info: string) => void) {
+    this.#node = node;
+    this.#draw = draw;
+    this.dom = document.createElement('div');
+    this.dom.className = 'code';
+    const select = this.#select = document.createElement('select');
+    select.className = 'language';
+    select.contentEditable = 'false';
+    select.addEventListener('change', (e) => {
+      e.stopPropagation();
+      const at = pos();
+      if (at === undefined || !view.editable) return;
+      view.dispatch(closeHistory(view.state.tr).setNodeMarkup(at, null, { ...this.#node.attrs, info: select.value }));
+      view.focus();
+    });
+    const pre = document.createElement('pre');
+    this.contentDOM = document.createElement('code');
+    this.contentDOM.spellcheck = false;
+    pre.append(this.contentDOM);
+    this.dom.append(select, pre);
+    draw(select, node.attrs.info as string);
+  }
+  update(node: Node): boolean {
+    if (node.type !== this.#node.type) return false;
+    if (node.attrs.info !== this.#node.attrs.info) this.#draw(this.#select, node.attrs.info as string);
+    this.#node = node;
+    return true;
+  }
+  stopEvent(e: Event): boolean {
+    return e.target === this.#select;
+  }
+  ignoreMutation(m: { target: globalThis.Node; type: string }): boolean {
+    return m.type !== 'selection' && !this.contentDOM.contains(m.target);
+  }
+}
 
 /** An item of a list, with a box to tick when it is a task. */
 class Item implements NodeView {

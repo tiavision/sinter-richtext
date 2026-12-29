@@ -63,6 +63,7 @@ sinter's build puts it in the `vendor` chunk that every page loads. A chunk of i
 | `allow` | The formats a text may have, of `heading`, `bold`, `italic`, `strikethrough`, `code`, `link`, `bulletList`, `orderedList`, `taskList`, `quote`, `codeBlock`, `divider`, `image`, `table` (the type `RtFormat`). Buttons, keys and pastes know no others. All of them without it. |
 | `levels` | The headings a writer can make, such as `[2, 3]`: the ones offered, and what `# ` and a paste become. A text that has others keeps them. Without it 1 to 4 are offered. |
 | `links` | Places a link can lead to (`{ value, label }[]`, the type `RtLink`), offered beside an address of one's own. |
+| `languages` | The languages a block of code can have (`{ value, label, also }[]`, the type `RtLanguage`; [below](#the-language-of-code)). |
 | `complete` | Links lead to complete addresses only (`https:`, `mailto:`, `tel:`; `example.com` becomes `https://example.com`) or to one of `links`. |
 | `lead` | What the card at a link says of its address ([below](#links-and-pictures)). |
 | `files` / `files` | The files the app takes, and the ones that came in ([below](#files)). |
@@ -90,7 +91,8 @@ step that cannot be done now has `aria-disabled`.
 | Alt+F10 | To the toolbar, which is one stop of Tab: ← and → go through its buttons, Escape goes back to the text |
 
 Typing `# `, `- `, `1. `, `[ ] `, `> ` or three backticks at the start of a line makes what it says, and so does the last sign of
-`**bold**`, `*italic*`, `_italic_`, `~~struck~~` or `` `code` ``. Backspace right after it gives back what was typed ("24. " stays a date).
+`**bold**`, `*italic*`, `_italic_`, `~~struck~~` or `` `code` ``. Backspace right after it gives back
+what was typed ("24. " stays a date).
 An address becomes a link after a space, with Enter, or when it is pasted on its own; pasted over selected words, it links them. The right
 arrow at the end of a line leaves inline code.
 
@@ -117,6 +119,18 @@ and puts it in at the cursor with [`insertMarkdown`](#inserting-from-outside):
 ```
 
 An entry with the id `file`, `table`, `quote`, `codeBlock` or `divider` stands in the place of the editor's own.
+
+### The language of code
+
+With `languages` a block of code has a list of them over it, to choose its language from, which is the word after the three backticks:
+
+```html
+<rt-visual data-sn-model="draft" data-sn-with="{ label: 'Text', languages: [{ value: 'javascript', label: 'JavaScript', also: ['js'] }, { value: 'sql', label: 'SQL' }] }"></rt-visual>
+```
+
+`also` are other words for the same language: a block that has one keeps it as written. A language that is not in the list stays and is
+shown by its word. Typing ` ```js ` and Enter gives the block its language too, and code pasted from a page keeps the one it had there. The
+editor does not color code; the preview and the page do. Without `languages` there is no list, and a block keeps what its markdown says.
 
 ### Links and pictures
 
