@@ -41,6 +41,7 @@
   },
   "dependencies": {
     "prosemirror-commands": "^1.7.3",
+    "prosemirror-dropcursor": "^1.8.4",
     "prosemirror-gapcursor": "^1.4.0",
     "prosemirror-history": "^1.5.3",
     "prosemirror-inputrules": "^1.7.0",

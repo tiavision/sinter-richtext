@@ -5,6 +5,7 @@
 // textarea it was handed as a ref, as a user would.
 import { RtEditorComponent } from './rt-editor.html';
 import { flag, Moves } from '../flag.js';
+import { choose, filesOf, sort, type RtPlaced } from '../files.js';
 import type { RtInsert } from '../insert.js';
 import { mergeText, movePosition, textChanges } from '../text.js';
 import { bold, code, commands, diff, indent, insert, italic, link, newline, pasteLink, type Command, type TextState } from '../commands.js';
@@ -23,6 +24,8 @@ export class RtEditor extends RtEditorComponent {
   #place = 'null';
   #drawn = '';
   #moves = new Moves();
+  /** the files the app has, by id */
+  #waiting = new Map<string, string>();
 
   connected() {
     const { input, toolbar } = this.refs;
@@ -72,6 +75,7 @@ export class RtEditor extends RtEditorComponent {
     }, { signal });
 
     input.addEventListener('paste', (e) => {
+      if (this.#came(e, e.clipboardData)) return;
       const url = e.clipboardData?.getData('text/plain');
       if (url && this.#run(pasteLink(url))) e.preventDefault();
     }, { signal });
@@ -83,6 +87,24 @@ export class RtEditor extends RtEditorComponent {
       if (this.#run(insert(markdown, block), input.offsetParent !== null)) e.preventDefault();
     }, { signal });
 
+    input.addEventListener('drop', (e) => this.#came(e, e.dataTransfer), { signal });
+    // files nobody took, neither the editor nor the app around it: said, and not opened by the browser in the page's place
+    for (const type of ['paste', 'drop'] as const) {
+      globalThis.addEventListener(type, (e) => {
+        const [file] = e.target === input && !e.defaultPrevented ? filesOf(e instanceof ClipboardEvent ? e.clipboardData : (e as DragEvent).dataTransfer) : [];
+        if (!file) return;
+        e.preventDefault();
+        this.state.refused = file.name;
+      }, { signal });
+    }
+    this.root.addEventListener('rt-place', (e) => {
+      if (e.target !== this.root) return;
+      const { id, markdown, block } = (e as CustomEvent<RtPlaced>).detail;
+      this.#waiting.delete(id);
+      this.#waits();
+      if (markdown === null || this.#run(insert(markdown, block))) e.preventDefault();
+    }, { signal });
+
     // split: `rows` as the least height, which `field-sizing: content` would ignore; set here, as a strict
     // CSP refuses a style attribute
     input.style.setProperty('--rt-rows', String(input.rows));
@@ -90,6 +112,7 @@ export class RtEditor extends RtEditorComponent {
     input.addEventListener('scroll', () => { this.#follow(); this.#fit(); }, { signal, passive: true });
     input.addEventListener('input', () => {
       this.#say();
+      if (this.state.refused) this.state.refused = '';
       requestAnimationFrame(() => this.#follow());
     }, { signal });
 
@@ -99,6 +122,7 @@ export class RtEditor extends RtEditorComponent {
     }, { signal });
     toolbar.addEventListener('click', (e) => {
       const name = target(e)?.dataset.rtCommand;
+      if (name === 'file' && this.props.files) choose(this.props.files, true, (all) => !signal.aborted && this.#hand(all));
       const cmd = name && Object.hasOwn(commands, name) ? commands[name as keyof typeof commands] : undefined;
       if (cmd) this.#run(cmd, true);
     }, { signal });
@@ -111,6 +135,30 @@ export class RtEditor extends RtEditorComponent {
 
   disconnected() {
     this.#stop.abort();
+  }
+
+  /** Files pasted or dropped. */
+  #came(e: Event, data: DataTransfer | null): boolean {
+    const files = filesOf(data);
+    if (files.length && this.props.files && !this.refs.input.disabled) {
+      e.preventDefault();
+      this.#hand(files);
+    }
+    return !!files.length;
+  }
+
+  /** The app is given the files; what stands for each goes in at the cursor. */
+  #hand(all: File[]) {
+    const { files, refused } = sort(this.props.files ?? '', all);
+    this.state.refused = refused;
+    if (!files.length) return;
+    for (const { id, file } of files) this.#waiting.set(id, file.name);
+    this.#waits();
+    this.emit('files', { files });
+  }
+
+  #waits() {
+    this.state.waits = [...this.#waiting.values()].join(', ');
   }
 
   #moved() {

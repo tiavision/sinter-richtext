@@ -1,10 +1,19 @@
 // The types the library's components name.
 export type { RtFormat } from './visual/schema.js';
+export type { RtFile, RtFiles } from './files.js';
 
 /** A place a link can lead to, picked from a list: the address that is saved, and what the list says. */
 export interface RtLink {
   value: string;
   label: string;
+}
+
+/** Where a link leads, for the card that is shown at one: what the app says of an address of its own. */
+export interface RtLead {
+  /** the place, in words, instead of the address */
+  name?: string;
+  /** the address to open; without one it cannot be opened from the editor */
+  href?: string | null;
 }
 
 /** A place in the markdown: the letters before it. `from` is where a selection began, `to` where the cursor is. */
@@ -73,6 +82,26 @@ export interface RtText {
   changeLink: string;
   removeLink: string;
   cancel: string;
+  /** the text of the link, in its fields: "Text" */
+  linkText: string;
+  /** the card at a link: "Open", "Edit", "Remove" */
+  open: string;
+  edit: string;
+  remove: string;
+  /** the card at a picture, and its buttons: "Picture", "No description", "Describe", "Replace" */
+  picture: string;
+  noDescription: string;
+  describe: string;
+  replace: string;
+  /** the field for what a picture shows, what that is for, and its button: "Description", "What the picture shows, for whoever cannot see it", "Save" */
+  description: string;
+  descriptionHint: string;
+  saveDescription: string;
+  /** the button to put a file in: "File" */
+  file: string;
+  /** a file on its way: "Uploading boat.jpg…"; and one that is not taken: "boat.tiff cannot be put in here." */
+  uploading: (name: string) => string;
+  noFile: (name: string) => string;
   /** past `maxlength`, by so many characters: "Too long by 3 characters, counted as markdown." */
   tooLong: (over: number) => string;
   /** the box of a task: "Done" */

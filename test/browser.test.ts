@@ -27,6 +27,11 @@ beforeAll(async () => {
   server = createServer((req, res) => {
     let path = new URL(req.url ?? '/', 'http://x').pathname;
     if (path.endsWith('/')) path += 'index.html';
+    if (path.endsWith('.png')) {
+      res.setHeader('Content-Type', 'image/svg+xml');
+      res.end('<svg xmlns="http://www.w3.org/2000/svg" width="80" height="50"><path fill="teal" d="M0 0h80v50H0z"/></svg>');
+      return;
+    }
     try {
       const body = readFileSync(join(dist, path));
       res.setHeader('Content-Type', path.endsWith('.js') ? 'text/javascript' : path.endsWith('.css') ? 'text/css' : 'text/html');
@@ -824,6 +829,170 @@ test('phone: the buttons are above the keyboard while one writes, and never over
   await p.evaluate(() => (document.activeElement as HTMLElement).blur());
   await expect.poll(() => p.isVisible('#post .tools')).toBe(false);
   expect(await p.evaluate(() => document.documentElement.style.getPropertyValue('--rt-dock'))).toBe('');
+  await check();
+});
+
+const CARD = '#post .card:popover-open';
+/** pastes or drops files, as the browser says it: a script cannot make a trusted event */
+const give = (p: Page, sel: string, type: 'paste' | 'drop', files: [string, string][], data: Record<string, string> = {}) => p.$eval(sel, (el, [type, files, data]) => {
+  const d = new DataTransfer(), box = el.getBoundingClientRect();
+  for (const [name, mime] of files) d.items.add(new File(['x'], name, { type: mime }));
+  for (const [k, v] of Object.entries(data)) d.setData(k, v);
+  const e = type === 'paste' ? new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true }) : new DragEvent('drop', { dataTransfer: d, bubbles: true, cancelable: true, clientX: box.left + 5, clientY: box.top + box.height / 2 });
+  el.dispatchEvent(e);
+  return e.defaultPrevented;
+}, [type, files, data] as const);
+/** as placeFile */
+const stand = (p: Page, sel: string, id: string, markdown: string | null, block = true) => p.$eval(`${sel} [data-rt-editor], ${sel}[data-rt-editor]`, (el, detail) => !el.dispatchEvent(new CustomEvent('rt-place', { detail, cancelable: true })), { id, markdown, block });
+const ids = async (p: Page) => (await p.textContent('#files'))!.split(',').map((f) => f.split(' ')[0]!);
+
+test('visual: a card at a link says where it leads, opens it, and leads to its fields; typing sends it away', async () => {
+  const { page: p, check } = await open('visual.html');
+  await p.waitForSelector(`${TEXT} h1`);
+  await p.click(`${TEXT} a`);
+  await p.waitForSelector(CARD);
+  expect(await p.textContent(`${CARD} .says`)).toBe('https://example.com/fish');
+  expect(await p.$eval(`${CARD} a`, (a) => [(a as HTMLAnchorElement).href, (a as HTMLAnchorElement).target, (a as HTMLAnchorElement).rel])).toEqual(['https://example.com/fish', '_blank', 'noopener noreferrer']);
+  const [link, card] = [(await p.locator(`${TEXT} a`).first().boundingBox())!, (await p.locator(CARD).boundingBox())!];
+  expect(card.y).toBeGreaterThanOrEqual(link.y + link.height);
+  expect(card.y).toBeLessThan(link.y + link.height + 20);
+  await p.keyboard.type('y');
+  expect(await p.isVisible(CARD)).toBe(false);
+  await p.keyboard.press('ArrowLeft');
+  await p.waitForSelector(CARD);
+  await p.keyboard.press('Escape');
+  expect(await p.isVisible(CARD)).toBe(false);
+  await p.click(`${TEXT} a`);
+  await p.click(`${CARD} [data-rt-card=edit]`);
+  await p.fill('#post [data-rt-link=text]', 'fried fish');
+  await p.fill('#post [data-rt-link=address]', 'example.com/fried');
+  await p.click('#post [data-rt-link=set]');
+  expect(await draft(p)).toContain('history of [fried fish](https://example.com/fried)\nand');
+  await p.click(`${TEXT} a`);
+  await p.click(`${CARD} [data-rt-card=remove]`);
+  expect(await draft(p)).toContain('history of fried fish\nand');
+  await p.keyboard.press(`${MOD}+z`);
+  expect(await draft(p)).toContain('[fried fish](https://example.com/fried)');
+  // an address of the app's own: what the app says of it
+  await p.click('#outside');
+  await p.click(`${TEXT} p:last-child a`);
+  await p.waitForSelector(CARD);
+  expect(await p.textContent(`${CARD} .says`)).toBe('Page: Potatoes');
+  expect(await p.getAttribute(`${CARD} a`, 'href')).toBe('/split.html');
+  // elsewhere, there is none
+  await p.click(`${TEXT} h1`);
+  expect(await p.isVisible(CARD)).toBe(false);
+  // one that is new, with its text
+  await p.keyboard.press('End');
+  await p.click('#post [data-rt-command=link]');
+  await p.fill('#post [data-rt-link=address]', 'example.com');
+  await p.fill('#post [data-rt-link=text]', ' here');
+  await p.keyboard.press('Enter');
+  expect(await draft(p)).toContain('# Fish & chips [here](https://example.com)');
+  await check();
+});
+
+test('visual: files pasted and dropped go to the app, and what they become stands where they were put', async () => {
+  const { page: p, check } = await open('visual.html');
+  await p.waitForSelector(`${TEXT} h1`);
+  await put(p, 'chips');
+  const before = await draft(p);
+  expect(await give(p, `${TEXT} h1`, 'paste', [['boat.png', 'image/png'], ['menu.pdf', 'application/pdf'], ['a.exe', 'application/x-msdownload']])).toBe(true);
+  expect(await p.$$eval(`${TEXT} .rt-wait`, (l) => l.map((e) => (e as HTMLElement).dataset.name))).toEqual(['boat.png', 'menu.pdf']);
+  expect(await p.textContent('#post [role=status]')).toMatch(/Uploading boat\.png, menu\.pdf…\s*a\.exe cannot be put in here\./);
+  expect(await draft(p)).toBe(before);
+  const [boat, menu] = await ids(p);
+  // the writer goes on, somebody else too, and the second one is there first
+  await p.click(`${TEXT} li:last-child`);
+  await p.keyboard.press('End');
+  await p.keyboard.type('!');
+  await p.$eval('#other', (b) => (b as HTMLElement).click());
+  expect(await stand(p, '#post', menu!, '[Menu](/menu.pdf)', false)).toBe(true);
+  expect(await stand(p, '#post', boat!, '![Boat](/boat.png)')).toBe(true);
+  expect(await draft(p)).toMatch(/^# Fish & chips\n\n!\[Boat\]\(\/boat\.png\)\n\n# \[Menu\]\(\/menu\.pdf\)\n\nHere is/);
+  expect(await p.$(`${TEXT} .rt-wait`)).toBeNull();
+  await p.keyboard.type('?');
+  expect(await draft(p)).toContain('* Lancashire!?');
+  // two pictures, in their order; one that fails leaves nothing
+  await put(p, 'London');
+  await give(p, `${TEXT} li p`, 'drop', [['1.png', 'image/png'], ['2.png', 'image/png'], ['3.png', 'image/png']]);
+  const three = await ids(p);
+  await stand(p, '#post', three[0]!, '![1](/1.png)', false);
+  await stand(p, '#post', three[1]!, null);
+  await stand(p, '#post', three[2]!, '![3](/3.png)', false);
+  expect(await draft(p)).toContain('![1](/1.png)![3](/3.png)');
+  expect(await p.$(`${TEXT} .rt-wait`)).toBeNull();
+  // a spreadsheet's cells come with a picture of them, and stay cells
+  await p.click(`${TEXT} li:last-child`);
+  await give(p, `${TEXT} li:last-child p`, 'paste', [['image.png', 'image/png']], { 'text/plain': 'a\tb\nc\td', 'text/html': '<table><tr><td>a</td><td>b</td></tr><tr><td>c</td><td>d</td></tr></table>' });
+  expect(await draft(p)).toContain('| a | b |');
+  // the markdown is shown before it is there
+  await give(p, `${TEXT} h1`, 'paste', [['late.png', 'image/png']]);
+  const [late] = await ids(p);
+  await p.click('#post [data-rt-mode=markdown]');
+  await p.waitForSelector('#post textarea');
+  expect(await stand(p, '#post', late!, '![Late](/late.png)')).toBe(true);
+  expect(await draft(p)).toContain('![Late](/late.png)');
+  expect(await give(p, '#post textarea', 'paste', [['x.png', 'image/png']])).toBe(true);
+  expect(await p.textContent('#post .source [role=status]')).toContain('Uploading x.png…');
+  await stand(p, '#post', (await ids(p))[0]!, '![X](/x.png)');
+  expect(await draft(p)).toContain('![X](/x.png)');
+  expect(await p.textContent('#post .source [role=status]')).not.toContain('Uploading');
+  // an editor that takes none says so
+  expect(await give(p, '#list .ProseMirror p', 'paste', [['boat.png', 'image/png']])).toBe(true);
+  await expect.poll(() => p.textContent('#list [role=status]')).toContain('boat.png cannot be put in here.');
+  await check();
+});
+
+test('visual: a picture is described, replaced and removed from its card', async () => {
+  const { page: p, check } = await open('visual.html');
+  await p.waitForSelector(`${TEXT} h1`);
+  await p.click(`${TEXT} h1`);
+  await p.keyboard.press('End');
+  await give(p, `${TEXT} h1`, 'paste', [['boat.png', 'image/png']]);
+  await stand(p, '#post', (await ids(p))[0]!, '![](/boat.png)');
+  await p.locator(`${TEXT} img[src="/boat.png"]`).click({ force: true });
+  await p.waitForSelector(CARD);
+  expect(await p.textContent(`${CARD} .says`)).toBe('No description');
+  await p.click(`${CARD} [data-rt-card=describe]`);
+  await p.waitForFunction(() => document.activeElement?.getAttribute('data-rt-link') === 'description');
+  await p.keyboard.type('A boat [red]');
+  await p.keyboard.press('Enter');
+  expect(await draft(p)).toContain('![A boat \\[red\\]](/boat.png)');
+  await p.waitForSelector(CARD);
+  const [chooser] = await Promise.all([p.waitForEvent('filechooser'), p.click(`${CARD} [data-rt-card=replace]`)]);
+  expect(chooser.isMultiple()).toBe(false);
+  await chooser.setFiles({ name: 'ship.png', mimeType: 'image/png', buffer: Buffer.from('x') });
+  await p.waitForSelector(`${TEXT} img.rt-waiting`);
+  await stand(p, '#post', (await ids(p))[0]!, '![ship](/ship.png)');
+  expect(await draft(p)).toContain('![A boat \\[red\\]](/ship.png)');
+  await p.locator(`${TEXT} img[src="/ship.png"]`).click({ force: true });
+  await p.click(`${CARD} [data-rt-card=remove]`);
+  expect(await draft(p)).not.toContain('ship.png');
+  // and from the toolbar
+  const [more] = await Promise.all([p.waitForEvent('filechooser'), p.click('#post [data-rt-command=file]')]);
+  await more.setFiles({ name: 'cat.png', mimeType: 'image/png', buffer: Buffer.from('x') });
+  await stand(p, '#post', (await ids(p))[0]!, '![cat](/cat.png)');
+  expect(await draft(p)).toContain('![cat](/cat.png)');
+  await check();
+});
+
+test('phone: the card is above the buttons, and the line one is in above it', async () => {
+  const { page: p, check } = await open('visual.html', true);
+  await p.waitForSelector(`${TEXT} h1`);
+  await p.tap(`${TEXT} a`);
+  await p.waitForSelector(CARD);
+  const at = () => p.evaluate(([card, dock]) => {
+    const c = document.querySelector(card!)!.getBoundingClientRect(), d = document.querySelector(dock!)!.getBoundingClientRect();
+    return { gap: Math.round(d.top - c.bottom), top: c.top, told: parseFloat(document.documentElement.style.getPropertyValue('--rt-dock')), both: Math.round(c.height + d.height) };
+  }, [CARD, DOCK]);
+  await expect.poll(async () => { const a = await at(); return a.gap === 0 && Math.abs(a.told - a.both) <= 1 && (await caret(p)).bottom <= a.top; }).toBe(true);
+  expect(await p.$$eval(`${CARD} :is(a, button)`, (all) => all.every((b) => b.getBoundingClientRect().height >= 44 && b.getBoundingClientRect().width >= 44))).toBe(true);
+  await p.tap(`${CARD} [data-rt-card=edit]`);
+  await p.waitForSelector('#post .link:popover-open');
+  expect(await p.isVisible(CARD)).toBe(false);
+  await p.tap('#post [data-rt-link=cancel]');
+  await p.waitForSelector(CARD);
   await check();
 });
 

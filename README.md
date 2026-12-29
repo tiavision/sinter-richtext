@@ -64,6 +64,8 @@ sinter's build puts it in the `vendor` chunk that every page loads. A chunk of i
 | `levels` | The headings a writer can make, such as `[2, 3]`: the ones offered, and what `# ` and a paste become. A text that has others keeps them. Without it 1 to 4 are offered. |
 | `links` | Places a link can lead to (`{ value, label }[]`, the type `RtLink`), offered beside an address of one's own. |
 | `complete` | Links lead to complete addresses only (`https:`, `mailto:`, `tel:`; `example.com` becomes `https://example.com`) or to one of `links`. |
+| `lead` | What the card at a link says of its address ([below](#links-and-pictures)). |
+| `files` / `files` | The files the app takes, and the ones that came in ([below](#files)). |
 | `layout`, `rows` | `<rt-editor>`'s, for the markdown. |
 | `placeholder`, `required`, `disabled`, `maxlength`, `describedby`, `invalid` | As `<rt-editor>`'s. `maxlength` counts the markdown; past it a message says by how much, and nothing is cut. |
 | `text` | The words, for another language ([below](#another-language)). |
@@ -71,7 +73,7 @@ sinter's build puts it in the `vendor` chunk that every page loads. A chunk of i
 | slot `toolbar` | Replaces the buttons. An element with `data-rt-command="…"` runs that command and gets `aria-pressed`. A `<select data-rt-command="style">` with the values `p`, `1` to `6` and `code` says what the line is, and changes it. A button (or a group of them) with `data-rt-touch` is there on a touch screen only, with `data-rt-touch="list"` only in a list, with `"text"` only outside of lists and tables; write it `hidden`. |
 
 The commands are `bold`, `italic`, `strikethrough`, `code`, `link`, `bulletList`, `orderedList`, `taskList`, `quote`,
-`codeBlock`, `divider`, `table`, `style`, and the steps `undo`, `redo`, `indent` and `outdent` (an item of a list), `moveUp` and
+`codeBlock`, `divider`, `table`, `file` (with `files`), `style`, and the steps `undo`, `redo`, `indent` and `outdent` (an item of a list), `moveUp` and
 `moveDown` (the items, the lines or the table's row one is in). A step that cannot be done now has `aria-disabled`. The keys are Ctrl/⌘ with B, I, E (code), K (link), Z and Shift+Z or Y, Alt with ↑ and ↓ (move); Enter and Tab work in lists as
 in `<rt-editor>`. Typing `# `, `- `, `1. `, `[ ] `, `> ` or three backticks at the start of a line makes what it says, and Backspace
 at the start of the line takes it back. The right arrow at the end of a line leaves inline code. An address pasted over selected words links them.
@@ -80,6 +82,26 @@ Its look follows the page's font and colors. `--rt-link`, set on the page or aro
 text (the browser's without it). The library's styles are in the layer `sinter-lib`: with a stylesheet that styles bare
 elements in a layer of its own (temper), put that layer first (`@layer tm, sinter-lib;` before any other CSS).
 On a page with temper, the small gaps in both editors are its `--tm-space-xs` and `--tm-space-sm`.
+
+### Links and pictures
+
+With the cursor in a link, a card at it says where it leads, with buttons to open, edit and remove it. The fields for a link have
+its text beside its address. At a picture that is selected the card shows its description (the `alt`), and it can be
+described, replaced (with `files`) and removed. The card goes away while one types, and with Escape; Tab leads into it.
+
+An app that keeps addresses of its own in the text says where they lead with `lead`, a function of the address that gives an
+`RtLead`, or `null` for one that speaks for itself:
+
+```ts
+import type { RtLead } from '@tiavision/sinter-richtext';
+export const lead = (pages: Page[]) => (href: string): RtLead | null => {
+  const page = pages.find((p) => href === `entry:${p.id}`);
+  return page ? { name: page.title, href: `/pages/${page.path}` } : null;
+};
+```
+
+`name` stands in the card instead of the address, and `href` is what "Open" opens, in a new tab. Without a `href` there is no
+"Open", nor for an address that no browser opens.
 
 ### On a phone
 
@@ -91,7 +113,7 @@ The line one writes in is kept clear of the toolbar and the keyboard, and on a c
 `position: sticky`. For bars of its own the app says so as for any page, with `scroll-padding` on the box that scrolls (or on
 `html`). `--rt-dock` on the document is the height of the row above the keyboard while it is there, for an app that has
 something else at the bottom of the screen: `padding-bottom: var(--rt-dock, 0px)`. The row is in the top layer, so it is
-over a dialog too.
+over a dialog too. The card at a link or a picture is a second row on it, and counts in `--rt-dock`.
 
 With `interactive-widget=resizes-content` in the viewport's `meta`, Chrome on Android makes the page smaller for its keyboard.
 Without it, and in Safari, the keyboard lies over the page, and the editor asks `visualViewport` where it begins.
@@ -139,6 +161,33 @@ insertMarkdown(field, '![A boat](/media/boat.jpg)', { block: true }); // field: 
 ```
 
 It returns `false` when there is no editor in `field`.
+
+### Files
+
+With `files`, an `<input type="file">`'s `accept` such as `'image/*,application/pdf'`, either editor takes files that are pasted
+or dropped, and has a button to choose some. The editor uploads nothing itself: the event `files` hands them to the app
+(`{ files: { id, file }[] }`, the type `RtFiles`), and `placeFile` says what stands in the text for each:
+
+```ts
+import { placeFile, type RtFiles } from '@tiavision/sinter-richtext';
+export async function put(field: Element, { files }: RtFiles) {
+  for (const { id, file } of files) {
+    try {
+      const { url } = await upload(file);
+      placeFile(field, id, `![](${url})`, { block: true }); // field: the editor, or an element around it
+    } catch (e) {
+      placeFile(field, id, null); // its place goes
+      throw e;
+    }
+  }
+}
+```
+
+Every id needs its `placeFile`. Until then `<rt-visual>` shows the file's name where it will stand, which is not in the
+markdown, and the place moves along with the text around it, whoever writes there; `<rt-editor>` puts it in at the cursor.
+A file `files` does not name is refused with a message. Without `files`, pastes and drops of files are left to the app's
+own handlers around the editor, and when none of them calls `preventDefault()` the message says that the file cannot be put in here.
+Cells of a spreadsheet, which come with a picture of themselves, are pasted as cells.
 
 ### Several writers
 
@@ -216,6 +265,7 @@ draws the English ones.
 | `placeholder`, `rows` (default 8), `required`, `disabled`, `maxlength` | The textarea's own attributes. |
 | `describedby`, `invalid` | The textarea's `aria-describedby` (the ids of the page's help and error text, space-separated) and `aria-invalid`, for a form field whose help and errors the page draws itself. |
 | `text` | The words, for another language ([below](#another-language)). |
+| `files` / `files` | The files the app takes, and the ones that came in ([above](#files)). |
 | slot `preview` | What Preview shows. It is rendered only while it is shown, so with tabs the markdown is parsed when Preview opens, not on every keystroke. |
 | slot `toolbar` | Replaces the buttons. Any element in it with `data-rt-command="…"` runs that command (below), with the same focus handling and undo as the built-in buttons. |
 
@@ -286,6 +336,7 @@ sinter/
     rt-visual.html/.ts   the visual editor: its toolbar and link panel, around a ProseMirror view
   commands.ts            the commands on the markdown source: pure functions of the text and selection
   insert.ts              insertMarkdown, for either editor
+  files.ts               files pasted, dropped and chosen, and placeFile, for either editor
   text.ts                two texts compared, and two edits of one merged: pure functions
   visual/
     schema.ts            what a text can hold, by the formats allowed
@@ -295,7 +346,8 @@ sinter/
     commands.ts          the buttons, keys and typing rules
     address.ts           the addresses a link takes
     reveal.ts            the line one writes in, kept in sight
-  index.ts               the entry: the commands and insertMarkdown
+    waiting.ts           the places of files on their way
+  index.ts               the entry: the commands, insertMarkdown and placeFile
   sinter.types.ts        the components' types
 fixtures/                pages using the editors: tabs, split, a form with its own toolbar, the visual editor
 test/

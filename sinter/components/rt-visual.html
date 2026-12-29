@@ -24,6 +24,11 @@
   - text: the words, for another language (RtText; English by default); the markdown's <rt-editor> gets them too.
   - cursors: others who write in the text (RtCursor), shown at their places in the markdown, by name and color.
   - its event `cursor`: where the writer is in the markdown (RtPlace), to tell the others; null when they leave.
+  - lead: what the card at a link says of its address (RtLead): the place in words, and what "Open" opens; for addresses
+    of the app's own.
+  - files: the files the app takes, as an `<input type="file">`'s `accept`; its event `files` hands over those that were
+    pasted, dropped or chosen, and `placeFile` says what stands in the text for each. Without it a file is the app's
+    business (it is said that it cannot be put in here, unless the app took the paste or the drop).
   - slot preview: <rt-editor>'s, for the markdown.
   - on a touch screen the buttons are one row above the keyboard while one writes, and `--rt-dock` on the document is the
     height of that row, for what an app has at the bottom of its page.
@@ -31,8 +36,8 @@
     a <select data-rt-command="style"> with the values p, 1 to 6 and code says what the line is. One with
     `data-rt-touch` is there on a touch screen only: anywhere, or only in a list (`list`) or outside of one (`text`).
 -->
-<template data-sn-props="{ value: string; label: string; mode?: 'visual' | 'markdown'; fixed?: boolean; allow?: RtFormat[]; levels?: number[]; links?: RtLink[]; complete?: boolean; layout?: 'tabs' | 'split'; placeholder?: string; rows?: number; required?: boolean; disabled?: boolean; maxlength?: number; describedby?: string; invalid?: boolean; text?: Partial<RtText>; cursors?: RtCursor[] }" data-sn-emits="{ change: string; cursor: RtPlace | null; mode: 'visual' | 'markdown' }">
-  <div class="rv" data-rt-editor data-sn-state="{ chosen: '', linking: false, inLink: false, to: '', href: '', wrong: false, over: 0, merged: false, menu: '', menuOf: '', items: [], busy: '', sheet: false, across: 0, down: 0, squares: [] }">
+<template data-sn-props="{ value: string; label: string; mode?: 'visual' | 'markdown'; fixed?: boolean; allow?: RtFormat[]; levels?: number[]; links?: RtLink[]; complete?: boolean; layout?: 'tabs' | 'split'; placeholder?: string; rows?: number; required?: boolean; disabled?: boolean; maxlength?: number; describedby?: string; invalid?: boolean; text?: Partial<RtText>; cursors?: RtCursor[]; lead?: (href: string) => RtLead | null; files?: string }" data-sn-emits="{ change: string; cursor: RtPlace | null; mode: 'visual' | 'markdown'; files: RtFiles }">
+  <div class="rv" data-rt-editor data-sn-state="{ chosen: '', form: '', named: false, words: '', card: '', says: '', opens: '', waits: '', refused: '', inLink: false, to: '', href: '', wrong: false, over: 0, merged: false, menu: '', menuOf: '', items: [], busy: '', sheet: false, across: 0, down: 0, squares: [] }">
     <div class="field" data-sn-show="(chosen || mode) !== 'markdown'" data-sn-class="{ off: disabled }">
       <div class="bar" data-sn-ref="bar" data-sn-class="{ alone: fixed }">
         <div class="tools" role="toolbar" data-sn-attr="{ 'aria-label': text?.formattingOf ? text.formattingOf(label) : label + ': formatting' }" data-sn-ref="toolbar">
@@ -68,6 +73,7 @@
               <template data-sn-if="!allow || allow.includes('strikethrough')"><button type="button" data-rt-command="strikethrough" class="s" data-sn-attr="{ 'aria-label': text?.strikethrough ?? 'Strikethrough', title: text?.strikethrough ?? 'Strikethrough' }">S</button></template>
               <template data-sn-if="!allow || allow.includes('code')"><button type="button" data-rt-command="code" class="mono" data-sn-attr="{ 'aria-label': text?.code ?? 'Code', title: (text?.code ?? 'Code') + ' (' + (text?.ctrl ?? 'Ctrl') + '+E)' }">&lt;/&gt;</button></template>
               <template data-sn-if="!allow || allow.includes('link')"><button type="button" data-rt-command="link" data-sn-attr="{ 'aria-label': text?.link ?? 'Link', title: (text?.link ?? 'Link') + ' (' + (text?.ctrl ?? 'Ctrl') + '+K)' }" data-sn-text="text?.link ?? 'Link'"></button></template>
+              <template data-sn-if="files"><button type="button" data-rt-command="file" data-sn-text="text?.file ?? 'File'"></button></template>
             </span>
             <span class="group">
               <template data-sn-if="!allow || allow.includes('bulletList')"><button type="button" data-rt-command="bulletList" data-sn-attr="{ 'aria-label': text?.bulletList ?? 'Bulleted list', title: text?.bulletList ?? 'Bulleted list' }">•</button></template>
@@ -85,26 +91,62 @@
         </div>
         <template data-sn-if="!fixed"><button type="button" class="switch" data-rt-mode="markdown" data-sn-text="text?.markdown ?? 'Markdown'"></button></template>
       </div>
-      <div class="link" role="group" data-sn-attr="{ 'aria-label': text?.link ?? 'Link' }" data-sn-ref="panel" data-sn-show="linking">
-        <template data-sn-if="links && links.length">
-          <label><span data-sn-text="text?.leadsTo ?? 'Leads to'"></span>
-            <select data-sn-model="to" data-rt-link="to">
-              <option value="" data-sn-text="text?.anAddress ?? 'An address'"></option>
-              <template data-sn-for="l in links" data-sn-key="l.value"><option data-sn-attr="{ value: l.value }" data-sn-text="l.label"></option></template>
-            </select>
+      <div class="link" role="group" data-sn-attr="{ 'aria-label': form === 'image' ? (text?.picture ?? 'Picture') : (text?.link ?? 'Link') }" data-sn-ref="panel" data-sn-show="form">
+        <template data-sn-if="form === 'image'">
+          <label><span data-sn-text="text?.description ?? 'Description'"></span>
+            <input autocomplete="off" data-sn-model="words" data-rt-link="description">
           </label>
+          <small class="hint" data-sn-text="text?.descriptionHint ?? 'What the picture shows, for whoever cannot see it.'"></small>
+          <span class="group">
+            <button type="button" class="main" data-rt-link="set" data-sn-text="text?.saveDescription ?? 'Save'"></button>
+            <button type="button" class="main" data-rt-link="cancel" data-sn-text="text?.cancel ?? 'Cancel'"></button>
+          </span>
         </template>
-        <label data-sn-show="!to"><span data-sn-text="text?.address ?? 'Address'"></span>
-          <input autocomplete="off" autocapitalize="off" spellcheck="false" data-sn-model="href" data-rt-link="address" data-sn-attr="{ placeholder: text?.addressExample ?? 'example.com or name@example.com', 'aria-invalid': wrong ? 'true' : null }">
-        </label>
-        <template data-sn-if="wrong"><small role="alert" data-sn-text="text?.noAddress ?? 'This is no address. Try one such as example.com, name@example.com or a phone number.'"></small></template>
-        <span class="group">
-          <button type="button" class="main" data-rt-link="set" data-sn-text="inLink ? (text?.changeLink ?? 'Change the link') : (text?.setLink ?? 'Make it a link')"></button>
-          <template data-sn-if="inLink"><button type="button" class="main" data-rt-link="remove" data-sn-text="text?.removeLink ?? 'Remove the link'"></button></template>
-          <button type="button" class="main" data-rt-link="cancel" data-sn-text="text?.cancel ?? 'Cancel'"></button>
-        </span>
+        <template data-sn-else>
+          <template data-sn-if="links && links.length">
+            <label><span data-sn-text="text?.leadsTo ?? 'Leads to'"></span>
+              <select data-sn-model="to" data-rt-link="to">
+                <option value="" data-sn-text="text?.anAddress ?? 'An address'"></option>
+                <template data-sn-for="l in links" data-sn-key="l.value"><option data-sn-attr="{ value: l.value }" data-sn-text="l.label"></option></template>
+              </select>
+            </label>
+          </template>
+          <label data-sn-show="!to"><span data-sn-text="text?.address ?? 'Address'"></span>
+            <input autocomplete="off" autocapitalize="off" spellcheck="false" data-sn-model="href" data-rt-link="address" data-sn-attr="{ placeholder: text?.addressExample ?? 'example.com or name@example.com', 'aria-invalid': wrong ? 'true' : null }">
+          </label>
+          <template data-sn-if="wrong"><small role="alert" data-sn-text="text?.noAddress ?? 'This is no address. Try one such as example.com, name@example.com or a phone number.'"></small></template>
+          <template data-sn-if="named">
+            <label><span data-sn-text="text?.linkText ?? 'Text'"></span>
+              <input autocomplete="off" data-sn-model="words" data-rt-link="text">
+            </label>
+          </template>
+          <span class="group">
+            <button type="button" class="main" data-rt-link="set" data-sn-text="inLink ? (text?.changeLink ?? 'Change the link') : (text?.setLink ?? 'Make it a link')"></button>
+            <template data-sn-if="inLink"><button type="button" class="main" data-rt-link="remove" data-sn-text="text?.removeLink ?? 'Remove the link'"></button></template>
+            <button type="button" class="main" data-rt-link="cancel" data-sn-text="text?.cancel ?? 'Cancel'"></button>
+          </span>
+        </template>
       </div>
       <div class="text" data-sn-ref="host" data-sn-attr="{ 'data-placeholder': placeholder }"></div>
+      <!-- at the link the cursor is in, or the picture that is selected -->
+      <div class="card" popover="manual" role="group" data-sn-ref="card" data-sn-attr="{ 'aria-label': card === 'image' ? (text?.picture ?? 'Picture') : (text?.link ?? 'Link') }">
+        <template data-sn-if="card === 'link'">
+          <span class="says" data-sn-text="says"></span>
+          <span class="group">
+            <template data-sn-if="opens"><a target="_blank" rel="noopener noreferrer" data-sn-attr="{ href: opens }" data-sn-text="text?.open ?? 'Open'"></a></template>
+            <button type="button" data-rt-card="edit" data-sn-text="text?.edit ?? 'Edit'"></button>
+            <button type="button" data-rt-card="remove" data-sn-text="text?.remove ?? 'Remove'"></button>
+          </span>
+        </template>
+        <template data-sn-if="card === 'image'">
+          <span class="says" data-sn-class="{ none: !says }" data-sn-text="says || (text?.noDescription ?? 'No description')"></span>
+          <span class="group">
+            <button type="button" data-rt-card="describe" data-sn-text="text?.describe ?? 'Describe'"></button>
+            <template data-sn-if="files"><button type="button" data-rt-card="replace" data-sn-text="text?.replace ?? 'Replace'"></button></template>
+            <button type="button" data-rt-card="remove" data-sn-text="text?.remove ?? 'Remove'"></button>
+          </span>
+        </template>
+      </div>
       <div class="pop" popover="auto" data-sn-ref="pop" data-sn-class="{ sheet }" data-sn-attr="{ role: menu === 'size' ? 'dialog' : 'menu', 'aria-label': menuOf }">
         <template data-sn-if="menu === 'size'">
           <div class="sizes">
@@ -127,13 +169,15 @@
     <template data-sn-if="(chosen || mode) === 'markdown'">
       <div class="source">
         <template data-sn-if="!fixed"><button type="button" class="switch" data-rt-mode="visual" data-sn-text="text?.visual ?? 'Show as text'"></button></template>
-        <rt-editor data-sn-with="{ value, label, layout, placeholder, rows, required, disabled, maxlength, describedby, invalid, text, cursors }">
+        <rt-editor data-sn-with="{ value, label, layout, placeholder, rows, required, disabled, maxlength, describedby, invalid, text, cursors, files }">
           <slot name="preview" slot="preview"><p class="empty" data-sn-text="text?.empty ?? 'Nothing to preview.'"></p></slot>
         </rt-editor>
       </div>
     </template>
     <div role="status">
       <template data-sn-if="merged && (chosen || mode) !== 'markdown'"><small data-sn-text="text?.mergedCell ?? 'A merged cell was split. Its text is in the first of its cells.'"></small></template>
+      <template data-sn-if="waits"><small data-sn-text="text?.uploading ? text.uploading(waits) : 'Uploading ' + waits + '…'"></small></template>
+      <template data-sn-if="refused"><small class="over" data-sn-text="text?.noFile ? text.noFile(refused) : refused + ' cannot be put in here.'"></small></template>
       <template data-sn-if="over > 0 && (chosen || mode) !== 'markdown'">
         <small class="over" data-sn-text="text?.tooLong ? text.tooLong(over) : 'Too long by ' + over + (over === 1 ? ' character' : ' characters') + ', counted as markdown.'"></small>
       </template>
@@ -165,7 +209,7 @@
   .tools { gap: 2px 10px; }
   .tools [hidden] { display: none; }
   .tools [aria-disabled='true'] { opacity: 0.4; cursor: default; }
-  .bar button, .switch, .link button {
+  .bar button, .switch, .link button, .card :is(button, a) {
     font: inherit;
     font-size: 0.875em;
     color: inherit;
@@ -179,9 +223,9 @@
   }
   /* its look is the app's, or the browser's */
   .bar select { font: inherit; font-size: 0.875em; width: auto; min-height: 2em; }
-  .bar button:hover, .switch:hover, .link button:hover { background: var(--rt-soft); border-color: var(--rt-line); }
+  .bar button:hover, .switch:hover, .link button:hover, .card :is(button, a):hover { background: var(--rt-soft); border-color: var(--rt-line); }
   .bar button[aria-pressed='true'] { background: color-mix(in srgb, currentColor 14%, transparent); border-color: var(--rt-line); }
-  button:focus-visible, .bar select:focus-visible { outline: 2px solid Highlight; outline-offset: 1px; }
+  button:focus-visible, .card a:focus-visible, .bar select:focus-visible { outline: 2px solid Highlight; outline-offset: 1px; }
   .bar .b { font-weight: 700; }
   .bar .i { font-style: italic; }
   .bar .s { text-decoration: line-through; }
@@ -194,7 +238,17 @@
   .link label[hidden] { display: none; }
   .link input, .link select { box-sizing: border-box; width: 100%; font: inherit; font-weight: normal; padding: var(--tm-space-xs, 4px) var(--tm-space-sm, 8px); }
   .link .main { border-color: var(--rt-line); }
-  .over, .link small { color: light-dark(#b3261e, #ffb4ab); }
+  .over, .link small:not(.hint) { color: light-dark(#b3261e, #ffb4ab); }
+  .hint { opacity: 0.75; }
+  /* what is said of the text is at its end, or at the end of what is seen of it */
+  .rv > [role='status'] { position: sticky; bottom: var(--rt-dock, 0px); }
+  .rv > [role='status'] small { display: block; padding: 4px 12px; border-radius: 6px; background: var(--rt-surface, Canvas); }
+  /* temper-ignore: a card in the top layer, placed by the script */
+  .card { position: fixed; inset: auto; margin: 0; box-sizing: border-box; max-width: min(30em, 100vw - 16px); padding: 4px 6px; color: inherit; font-size: 0.9em; background: var(--rt-surface, Canvas); border: 1px solid var(--rt-line); border-radius: 8px; box-shadow: 0 4px 16px rgb(0 0 0 / 0.16); }
+  .card:popover-open { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+  .card a { box-sizing: border-box; display: inline-grid; place-items: center; text-decoration: none; }
+  .says { flex: 1 1 8em; padding-inline: 6px; overflow-wrap: anywhere; max-height: 4.5em; overflow-y: auto; }
+  .none { opacity: 0.7; }
   .empty { opacity: 0.6; margin: 0; }
   /* stands for the text in the form's own check, and takes the focus when that finds it empty */
   .check { position: absolute; inset: auto 0 0 12px; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
@@ -230,8 +284,15 @@
   .ProseMirror pre[data-rt-markdown]::before { content: var(--rt-markdown, 'Markdown'); display: block; font-family: system-ui, sans-serif; font-size: 0.8em; opacity: 0.7; user-select: none; }
   .ProseMirror blockquote { border-inline-start: 3px solid var(--rt-line); padding-inline-start: 0.9em; }
   .ProseMirror hr { border: 0; border-top: 1px solid var(--rt-line); padding-block: 0.3em; }
-  .ProseMirror img { max-width: 100%; max-height: 20em; height: auto; }
+  .ProseMirror img { max-width: 100%; max-height: 20em; height: auto; min-width: 1em; min-height: 1em; }
   .ProseMirror :is(img, hr, code).ProseMirror-selectednode { outline: 2px solid Highlight; outline-offset: 2px; }
+  /* a file on its way */
+  .rt-wait { display: inline-block; border: 1px dashed var(--rt-line); border-radius: 4px; padding: 0 0.5em; margin-inline: 2px; background: var(--rt-soft); animation: rt-wait 1.4s ease-in-out infinite alternate; }
+  .rt-wait::before { content: attr(data-name) ' …'; opacity: 0.8; }
+  .ProseMirror img.rt-waiting { animation: rt-wait 1.4s ease-in-out infinite alternate; }
+  @keyframes rt-wait { to { opacity: 0.45; } }
+  @media (prefers-reduced-motion: reduce) { .rt-wait, .ProseMirror img.rt-waiting { animation: none; opacity: 0.6; } }
+  .rt-drop { background: Highlight; }
   .ProseMirror .ProseMirror-separator { display: inline; border: 0; margin: 0; width: 0; height: 0; }
   .ProseMirror-gapcursor { display: none; pointer-events: none; position: absolute; }
   .ProseMirror-gapcursor::after { content: ''; display: block; position: absolute; top: -2px; width: 20px; border-top: 1px solid currentColor; }
@@ -309,6 +370,9 @@
     .bar select { min-height: 44px; font-size: 16px; }
     /* a phone zooms into a field with smaller letters */
     .link input, .link select { min-height: 44px; font-size: 16px; }
+    .card { inset: auto 0 calc(var(--rt-keyboard, 0px) + var(--rt-tools, 0px)) 0; width: auto; max-width: none; border-width: 1px 0 0; border-radius: 0; box-shadow: none; }
+    .card :is(button, a) { min-width: 44px; min-height: 44px; }
+    .says { max-height: 3em; }
     .link:popover-open { padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
     .ProseMirror { max-height: none; }
     .ProseMirror li.task { padding-block: 0.3em; }

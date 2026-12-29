@@ -1,5 +1,5 @@
 // The editors' words in German, as an app that shows another language gives them.
-import type { RtCursor, RtText } from '@tiavision/sinter-richtext';
+import type { RtCursor, RtLead, RtText } from '@tiavision/sinter-richtext';
 
 const GERMAN: RtText = {
   write: 'Schreiben',
@@ -41,6 +41,20 @@ const GERMAN: RtText = {
   changeLink: 'Verweis ändern',
   removeLink: 'Verweis entfernen',
   cancel: 'Abbrechen',
+  linkText: 'Text',
+  open: 'Öffnen',
+  edit: 'Bearbeiten',
+  remove: 'Entfernen',
+  picture: 'Bild',
+  noDescription: 'Ohne Beschreibung',
+  describe: 'Beschreiben',
+  replace: 'Ersetzen',
+  description: 'Beschreibung',
+  descriptionHint: 'Was das Bild zeigt, für alle, die es nicht sehen.',
+  saveDescription: 'Speichern',
+  file: 'Datei',
+  uploading: (name) => `${name} wird hochgeladen …`,
+  noFile: (name) => `${name} geht hier nicht.`,
   tooLong: (over) => `${over} Zeichen zu lang.`,
   done: 'Erledigt',
   table: 'Tabelle',
@@ -88,3 +102,6 @@ export const alice = (text: string, word: string): RtCursor[] => {
   const at = text.indexOf(word) + word.length;
   return [{ id: 'alice', name: 'Alice', color: '#146c2e', from: at, to: at }];
 };
+
+/** Where the page's own addresses lead: a page kept by its id. */
+export const lead = (href: string): RtLead | null => (href.startsWith('entry:') ? { name: 'Page: Potatoes', href: '/split.html' } : null);
