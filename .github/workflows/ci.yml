@@ -1,5 +1,5 @@
 # The tests on every push and pull request: sinter check over the fixtures, the types, the commands and the
-# browser tests in Chromium (test/browser.test.ts).
+# browser tests (test/browser.test.ts) in Chromium and in WebKit, the engine of Safari and of every browser on an iPhone.
 name: CI
 
 on:
@@ -24,3 +24,16 @@ jobs:
       - run: npx sinter check
       - run: npm run typecheck
       - run: npm test
+  webkit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps webkit
+      - run: npx vitest run test/browser.test.ts
+        env:
+          BROWSER: webkit

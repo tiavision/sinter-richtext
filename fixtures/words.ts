@@ -26,6 +26,8 @@ const GERMAN: RtText = {
   moveUp: 'Hinauf',
   moveDown: 'Hinunter',
   ctrl: 'Strg',
+  shift: 'Umschalt',
+  insert: 'Einfügen',
   kind: 'Art des Textes',
   paragraph: 'Fließtext',
   headingOf: (level) => `Überschrift ${level}`,

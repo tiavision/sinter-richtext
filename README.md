@@ -3,7 +3,7 @@
 Two markdown editors for [sinter](https://github.com/tiaforge/sinter):
 
 - **`<rt-visual>`** shows the finished text, for writers who should not have to know markdown. Bold is bold, a
-  heading is large, a picture is there. A button switches to the markdown.
+  heading is large, a picture is there. A button switches to the markdown, under the same toolbar.
 - **`<rt-editor>`** is the markdown in a `<textarea>`, with a toolbar, keys and a preview, for writers who know it.
 
 The value of both is markdown, and what nobody touched is saved as it was written, to the character. The preview is
@@ -66,22 +66,57 @@ sinter's build puts it in the `vendor` chunk that every page loads. A chunk of i
 | `complete` | Links lead to complete addresses only (`https:`, `mailto:`, `tel:`; `example.com` becomes `https://example.com`) or to one of `links`. |
 | `lead` | What the card at a link says of its address ([below](#links-and-pictures)). |
 | `files` / `files` | The files the app takes, and the ones that came in ([below](#files)). |
+| `entries` / `entry` | The app's own things to put in, `{ id, label }[]` (the type `RtEntry`), and the id of the one chosen ([below](#putting-something-in)). |
 | `layout`, `rows` | `<rt-editor>`'s, for the markdown. |
 | `placeholder`, `required`, `disabled`, `maxlength`, `describedby`, `invalid` | As `<rt-editor>`'s. `maxlength` counts the markdown; past it a message says by how much, and nothing is cut. |
 | `text` | The words, for another language ([below](#another-language)). |
 | slot `preview` | `<rt-editor>`'s, for the markdown. |
-| slot `toolbar` | Replaces the buttons. An element with `data-rt-command="…"` runs that command and gets `aria-pressed`. A `<select data-rt-command="style">` with the values `p`, `1` to `6` and `code` says what the line is, and changes it. A button (or a group of them) with `data-rt-touch` is there on a touch screen only, with `data-rt-touch="list"` only in a list, with `"text"` only outside of lists and tables; write it `hidden`. |
+| slot `toolbar` | Replaces the buttons, over the text and over its markdown. An element with `data-rt-command="…"` runs that command and gets `aria-pressed`. A `<select data-rt-command="style">` with the values `p`, `1` to `6` and `code` says what the line is, and changes it. A button (or a group of them) with `data-rt-touch` is there on a touch screen only, with `data-rt-touch="list"` only in a list, with `"text"` only outside of lists and tables; write it `hidden`. |
 
 The commands are `bold`, `italic`, `strikethrough`, `code`, `link`, `bulletList`, `orderedList`, `taskList`, `quote`,
-`codeBlock`, `divider`, `table`, `file` (with `files`), `style`, and the steps `undo`, `redo`, `indent` and `outdent` (an item of a list), `moveUp` and
-`moveDown` (the items, the lines or the table's row one is in). A step that cannot be done now has `aria-disabled`. The keys are Ctrl/⌘ with B, I, E (code), K (link), Z and Shift+Z or Y, Alt with ↑ and ↓ (move); Enter and Tab work in lists as
-in `<rt-editor>`. Typing `# `, `- `, `1. `, `[ ] `, `> ` or three backticks at the start of a line makes what it says, and Backspace
-at the start of the line takes it back. The right arrow at the end of a line leaves inline code. An address pasted over selected words links them.
+`codeBlock`, `divider`, `table`, `file` (with `files`), `insert` (the menu of what can be put in), `style`, and the steps `undo`,
+`redo`, `indent` and `outdent` (an item of a list), `moveUp` and `moveDown` (the items, the lines or the table's row one is in). A
+step that cannot be done now has `aria-disabled`.
+
+| Key | |
+| --- | --- |
+| Ctrl/⌘+B, I, E, K | Bold, italic, code, a link |
+| Ctrl/⌘+Shift+X, 7, 8, 9 | Strikethrough, a numbered list, a bulleted one, a task list |
+| Ctrl/⌘+Alt+1 to 6, and 0 | A heading of that level, and text again (also Ctrl+Shift, but on a Mac) |
+| Ctrl/⌘+Z, Shift+Z or Y | Undo, redo |
+| Alt+↑, ↓ | Move the line or the item |
+| Enter, Tab, Shift+Tab | In a list: the next item, further in, further out; Tab does not leave a list or a table |
+| Escape, then Tab | Out of the editor from anywhere |
+| Alt+F10 | To the toolbar, which is one stop of Tab: ← and → go through its buttons, Escape goes back to the text |
+
+Typing `# `, `- `, `1. `, `[ ] `, `> ` or three backticks at the start of a line makes what it says, and so does the last sign of
+`**bold**`, `*italic*`, `_italic_`, `~~struck~~` or `` `code` ``. Backspace right after it gives back what was typed ("24. " stays a date).
+An address becomes a link after a space, with Enter, or when it is pasted on its own; pasted over selected words, it links them. The right
+arrow at the end of a line leaves inline code.
+
+Pasted text that clearly is markdown, such as an answer copied from a chat, comes in as what it says, as far as `allow` goes; HTML beside
+it is preferred when it says how the text looks. With Ctrl/⌘+Shift+V any text comes in as it is.
 
 Its look follows the page's font and colors. `--rt-link`, set on the page or around the editor, is the color of links in the
 text (the browser's without it). The library's styles are in the layer `sinter-lib`: with a stylesheet that styles bare
 elements in a layer of its own (temper), put that layer first (`@layer tm, sinter-lib;` before any other CSS).
 On a page with temper, the small gaps in both editors are its `--tm-space-xs` and `--tm-space-sm`.
+
+### Putting something in
+
+The button "+" (`data-rt-command="insert"`) opens a menu of what is put into a text: a file (with `files`), a table, a quote, code and a
+divider, as far as `allow` goes. On a computer, `/` typed at the start of a line or after a space opens it where one writes, with the headings and lists
+too; what is typed next narrows it, ↑, ↓ and Enter choose, and Escape leaves the `/` as it is.
+
+An app adds its own with `entries`, which come first, and learns with the event `entry` which one was chosen. It then asks for what it needs,
+and puts it in at the cursor with [`insertMarkdown`](#inserting-from-outside):
+
+```html
+<rt-visual data-sn-model="draft" data-sn-with="{ label: 'Text', entries: [{ id: 'page', label: 'Link to a page…' }] }"
+           data-sn-on-entry="openDialog('pages')"></rt-visual>
+```
+
+An entry with the id `file`, `table`, `quote`, `codeBlock` or `divider` stands in the place of the editor's own.
 
 ### Links and pictures
 
@@ -123,11 +158,11 @@ The row is a popover inside the editor: a `toggle` handler around the editor tha
 
 ### Tables
 
-The button for a table asks for its size (on a phone it makes one of three by three), and the cells are typed into. Tab goes to
+A table is put in from the menu, which asks for its size (on a phone it makes one of three by three), and the cells are typed into. Tab goes to
 the next cell, in a new row after the last, and Enter starts a new line in the cell, which is a `<br>` in the markdown. The
 handles over the columns and beside the rows open menus to add, move, align and delete them; the buttons at the edges add
 one more. Where there is little room, or a finger, the menus are opened from the toolbar, which has buttons to the next cell and the
-one before, too. (`data-rt-command="table"` is the button in a toolbar of one's own.)
+one before, too. (`data-rt-command="table"` is a button for one in a toolbar of one's own.)
 
 - A table is what markdown says of one: its first row is the heading, each cell is one text with its formats, links and
   pictures, and a column is aligned as a whole. It stands on its own in the text, not in a list or a quote.
@@ -165,7 +200,7 @@ It returns `false` when there is no editor in `field`.
 ### Files
 
 With `files`, an `<input type="file">`'s `accept` such as `'image/*,application/pdf'`, either editor takes files that are pasted
-or dropped, and has a button to choose some. The editor uploads nothing itself: the event `files` hands them to the app
+or dropped, and has a way to choose some (in `<rt-visual>`'s menu, a button in `<rt-editor>`). The editor uploads nothing itself: the event `files` hands them to the app
 (`{ files: { id, file }[] }`, the type `RtFiles`), and `placeFile` says what stands in the text for each:
 
 ```ts
@@ -233,7 +268,7 @@ what it leaves out stays English:
 // src/words.ts, exported from src/sinter.helpers.ts: export * as words from './words';
 import type { RtText } from '@tiavision/sinter-richtext';
 const GERMAN: Partial<RtText> = {
-  bold: 'Fett', link: 'Verweis', ctrl: 'Strg',               // names and tooltips: "Fett (Strg+B)"
+  bold: 'Fett', link: 'Verweis', ctrl: 'Strg', shift: 'Umschalt', // names and tooltips: "Fett (Strg+B)"
   address: 'Adresse', setLink: 'Verweis setzen',
   headingOf: (level) => `Überschrift ${level}`,
 };
@@ -276,16 +311,20 @@ not field names.
 
 | Command (`data-rt-command`) | Button | Key | What it does |
 | --- | --- | --- | --- |
-| `bold`, `italic`, `strikethrough` | B, I, S | Ctrl/⌘+B, Ctrl/⌘+I | Toggles `**`, `_`, `~~` around the selection, without the spaces at its ends. With no selection it wraps the word under the cursor, or inserts an empty pair. Over several lines, each line is wrapped after its list marker or quote. |
-| `code` | `</>` | Ctrl/⌘+E | Inline `` ` `` on one line of text. A fenced block over several lines or on a blank line, its fence longer than any backticks inside. |
-| `link` | Link | Ctrl/⌘+K | `[selection](url)` with `url` selected to type over. A selected URL becomes the destination, with `text` selected. |
-| `heading` (`h1`, `h2`, `h3`) | H | | Toggles `## ` (or that level) on the lines. |
-| `quote` | “ | | Toggles `> ` on the lines. |
-| `bulletList`, `orderedList`, `taskList` | •, 1., ☐ | | Toggles `- `, `1. ` (numbered per indentation), `- [ ] ` on the lines. A list of another kind is converted. |
+| `bold`, `italic`, `strikethrough` | yes | Ctrl/⌘+B, I, Shift+X | Toggles `**`, `_`, `~~` around the selection, without the spaces at its ends. With no selection it wraps the word under the cursor, or inserts an empty pair. Over several lines, each line is wrapped after its list marker or quote. |
+| `code` | yes | Ctrl/⌘+E | Inline `` ` `` on one line of text. A fenced block over several lines or on a blank line, its fence longer than any backticks inside. |
+| `link` | yes | Ctrl/⌘+K | `[selection](url)` with `url` selected to type over. A selected URL becomes the destination, with `text` selected. |
+| `heading` (`h1` to `h6`) | yes | Ctrl/⌘+Alt+1 to 6 | Toggles `## ` (or that level) on the lines. |
+| `paragraph` | | Ctrl/⌘+Alt+0 | Takes the headings off the lines. |
+| `quote` | yes | | Toggles `> ` on the lines. |
+| `bulletList`, `orderedList`, `taskList` | yes | Ctrl/⌘+Shift+8, 7, 9 | Toggles `- `, `1. ` (numbered per indentation), `- [ ] ` on the lines. A list of another kind is converted. |
 | `codeBlock` | | | Fences the lines, or unfences them. |
+| `moveUp`, `moveDown` | | Alt+↑, ↓ | Moves the lines. |
+| `divider` | | | A line across the text, in a paragraph of its own. |
 | `indent`, `outdent` | on a touch screen | Tab, Shift+Tab | As the keys (below). |
 | | | Enter | In a list item, starts the next one: the next number, or an unchecked box for a task. In an empty item, ends the list. In a quote, continues it; on an empty quoted line, ends it. |
 | | | Tab, Shift+Tab | On list items: nests the item under the one before it, or moves it back out. Anywhere else Tab moves the focus as in any field. |
+| | | Alt+F10 | To the toolbar, one stop of Tab with the arrows inside. |
 | | | Paste | A URL pasted over selected text links that text. |
 
 Each command reaches the textarea as one edit through the browser's own `insertText`, so a single
@@ -333,9 +372,11 @@ the source of every block it did not change (above).
 sinter/
   components/
     rt-editor.html/.ts   the textarea: markup, contract (props, events, slots), styles; keys, toolbar and pastes as commands
-    rt-visual.html/.ts   the visual editor: its toolbar and link panel, around a ProseMirror view
+    rt-visual.html/.ts   the visual editor: its toolbar, menus and link panel, around a ProseMirror view
+    rt-icon.html         the toolbar's icons (Lucide's)
   commands.ts            the commands on the markdown source: pure functions of the text and selection
   insert.ts              insertMarkdown, for either editor
+  roving.ts              a toolbar as one stop of the Tab key
   files.ts               files pasted, dropped and chosen, and placeFile, for either editor
   text.ts                two texts compared, and two edits of one merged: pure functions
   visual/
@@ -346,6 +387,7 @@ sinter/
     commands.ts          the buttons, keys and typing rules
     address.ts           the addresses a link takes
     reveal.ts            the line one writes in, kept in sight
+    paste.ts             pasted text that is markdown
     waiting.ts           the places of files on their way
   index.ts               the entry: the commands, insertMarkdown and placeFile
   sinter.types.ts        the components' types
@@ -355,7 +397,7 @@ test/
   visual.test.ts         reading, writing and saving, also with random texts and random edits
   shared.test.ts         a text somebody else changes while it is open, and merging, also at random
   check.test.ts          `sinter check` over the fixture pages: no error, no warning
-  browser.test.ts        the fixtures built as an app, in Chromium under a strict CSP and Trusted Types
+  browser.test.ts        the fixtures built as an app, in Chromium under a strict CSP and Trusted Types; in CI also in WebKit
 ```
 
 ## Developing
@@ -366,6 +408,7 @@ npx sinter check     # the fixture pages; also writes sinter/sinter.components.d
 npm run typecheck
 npx playwright install chromium   # once, for the browser tests
 npm test
+BROWSER=webkit npx vitest run test/browser.test.ts   # Safari's engine (npx playwright install webkit)
 ```
 
 `rolldown` is pinned to the version sinter's Vite uses, so that the two copies of Vite's types match

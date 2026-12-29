@@ -2,7 +2,7 @@
 import { lift, setBlockType, toggleMark, wrapIn } from 'prosemirror-commands';
 import { InputRule, inputRules, textblockTypeInputRule, wrappingInputRule } from 'prosemirror-inputrules';
 import { Fragment, Slice, type Mark, type MarkType, type Node, type NodeType, type ResolvedPos, type Schema } from 'prosemirror-model';
-import { liftListItem, wrapInList } from 'prosemirror-schema-list';
+import { liftListItem, sinkListItem, wrapInList } from 'prosemirror-schema-list';
 import { AllSelection, NodeSelection, Selection, TextSelection, Plugin, type Command, type EditorState } from 'prosemirror-state';
 import { CellSelection } from 'prosemirror-tables';
 import { address } from './address.js';
@@ -178,6 +178,9 @@ export const leaveCode: Command = (state, dispatch) => {
   return true;
 };
 
+/** Tab in a list: the item goes in, where it can; the key does not leave the text from the ones that cannot. */
+export const sink = (li: NodeType): Command => (state, dispatch, view) => sinkListItem(li)(state, dispatch, view) || !!listAt(state.selection.$from);
+
 /** Backspace at the start: a heading or a code block is text again, an item leaves its list. */
 export const plainAtStart: Command = (state, dispatch, view) => {
   const { $from, empty } = state.selection;
@@ -323,7 +326,53 @@ export function insertNodes(nodes: Node[], block: boolean): Command {
   };
 }
 
-/** What typing does by itself: a list from `- `, a heading from `# `, a link from an address. */
+/**
+ * `**bold**` and the like, once its last sign is typed. The signs stand at the edges of words, so that 2*3*4, snake_case
+ * and an address stay as they are.
+ */
+function between(type: MarkType, sign: string, inner: string): InputRule {
+  const s = sign.replace(/\*/g, '\\*'), n = sign.length;
+  return new InputRule(new RegExp(`(^|[\\s([{"'„“”‚‘’«»–—\\-*_~])${s}(${inner})${s}$`), (state, m, start, end) => {
+    const before = m[1]!.length;
+    // (what was typed last is not in the text yet; a word composed is)
+    const open = start + before, close = end - (n - (m[0].length - (end - start)));
+    // `**a*`: the bold is still being written
+    if (m[1] === sign[0] || state.doc.rangeHasMark(open, close, type)) return null;
+    const tr = state.tr;
+    if (close < end) tr.delete(close, end);
+    return tr.addMark(open + n, close, type.create()).delete(open, open + n).removeStoredMark(type);
+  }, { inCodeMark: false });
+}
+
+const ADDRESS = '(?:https?:\\/\\/|www\\.)\\S+|[^\\s@:/]+@[\\w-]+(?:\\.[\\w-]+)+';
+/** The address a word in the text is, without the sign after it: `www.` leads to http://, as the page makes it. */
+function wordAddress(word: string, complete: boolean): { text: string; href: string } | undefined {
+  if (!new RegExp(`^(?:${ADDRESS})$`).test(word)) return undefined;
+  const text = word.replace(/[.,;:!?)]+$/, '');
+  const href = /^www\./i.test(text) ? `http://${text}` : address(text, complete);
+  return href ? { text, href } : undefined;
+}
+
+/** Before Enter: the address one has just typed becomes a link. Never the key's own doing. */
+export const linkBefore = (complete: boolean): Command => (state, dispatch) => {
+  const { $from, empty } = state.selection, { link, code } = state.schema.marks;
+  if (!empty || !link || $from.parent.type.spec.code || !$from.parent.inlineContent) return false;
+  const word = /\S+$/.exec($from.parent.textBetween(0, $from.parentOffset, null, ' '))?.[0] ?? '';
+  const own = wordAddress(word, complete), from = $from.pos - word.length;
+  if (own && !state.doc.rangeHasMark(from, $from.pos, link) && !(code && state.doc.rangeHasMark(from, $from.pos, code))) dispatch?.(state.tr.addMark(from, from + own.text.length, link.create({ href: own.href })));
+  return false;
+};
+
+/** An address pasted on its own: a link that says where it leads. */
+export const pasteLink = (word: string, complete: boolean): Command => (state, dispatch) => {
+  const own = wordAddress(word, complete), { $from, empty } = state.selection;
+  if (!own || own.text !== word || !empty || linkAt(state) || state.schema.marks.code?.isInSet(state.storedMarks ?? $from.marks())) return false;
+  // the rest of a word around it: a part of something else
+  if (/\S$/.test($from.parent.textBetween(0, $from.parentOffset, null, ' ')) && !/[(\[{"'„“‚‘«<]$/.test($from.parent.textBetween(0, $from.parentOffset, null, ' '))) return false;
+  return setLink(own.href, word)(state, dispatch);
+};
+
+/** What typing does by itself: a list from `- `, a heading from `# `, bold from `**…**`, a link from an address. */
 export function rules(s: Schema, complete: boolean): Plugin {
   const { bullet_list: ul, ordered_list: ol, quote, heading, code_block: pre, list_item: li, divider } = s.nodes;
   const list: InputRule[] = [];
@@ -344,15 +393,20 @@ export function rules(s: Schema, complete: boolean): Plugin {
     const tr = state.tr.replaceWith($at.before(), $at.after(), [divider.create(), s.nodes.paragraph!.create()]);
     return tr.setSelection(TextSelection.near(tr.doc.resolve($at.before() + 2)));
   }));
-  const link = s.marks.link;
-  if (link) list.push(new InputRule(/(?:^|\s)((?:https?:\/\/|www\.)\S+|[^\s@:/]+@[\w-]+(?:\.[\w-]+)+)\s$/, (state, m, start, end) => {
-    const text = m[1]!.replace(/[.,;:!?)]+$/, '');
-    // as the page makes it: http:// for a bare www.
-    const href = /^www\./i.test(text) ? `http://${text}` : address(text, complete);
+  const { link, bold, italic, strikethrough, code } = s.marks;
+  // the longer sign first
+  if (bold) list.push(between(bold, '**', '[^\\s*](?:[^*]*[^\\s*])?'), between(bold, '__', '[^\\s_](?:[^_]*[^\\s_])?'));
+  if (italic) list.push(between(italic, '*', '[^\\s*](?:[^*]*[^\\s*])?'), between(italic, '_', '[^\\s_](?:[^_]*[^\\s_])?'));
+  if (strikethrough) list.push(between(strikethrough, '~~', '[^\\s~](?:[^~]*[^\\s~])?'));
+  if (code) list.push(between(code, '`', '[^`\\s](?:[^`]*[^`\\s])?'));
+  if (link) list.push(new InputRule(new RegExp(`(?:^|\\s)(${ADDRESS})\\s$`), (state, m, start, end) => {
+    const own = wordAddress(m[1]!, complete);
     const from = start + m[0].indexOf(m[1]!);
-    if (!href || state.doc.rangeHasMark(from, end, link)) return null;
-    return state.tr.addMark(from, from + text.length, link.create({ href })).insertText(' ', end);
-  }));
+    if (!own || state.doc.rangeHasMark(from, end, link)) return null;
+    const tr = state.tr.addMark(from, from + own.text.length, link.create({ href: own.href }));
+    // (a space at the end of a word composed is in the text already)
+    return m[0].length > end - start ? tr.insertText(' ', end) : tr;
+  }, { inCodeMark: false }));
   return inputRules({ rules: list });
 }
 

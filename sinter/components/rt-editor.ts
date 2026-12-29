@@ -8,12 +8,16 @@ import { flag, Moves } from '../flag.js';
 import { choose, filesOf, sort, type RtPlaced } from '../files.js';
 import type { RtInsert } from '../insert.js';
 import { mergeText, movePosition, textChanges } from '../text.js';
-import { bold, code, commands, diff, indent, insert, italic, link, newline, pasteLink, type Command, type TextState } from '../commands.js';
+import { roving } from '../roving.js';
+import { bold, bulletList, code, commands, diff, heading, indent, insert, italic, link, moveLines, newline, orderedList, paragraph, pasteLink, strikethrough, taskList, type Command, type TextState } from '../commands.js';
 
 const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 
 /** Ctrl (⌘ on Apple) + key, and Tab, Shift+Tab, Enter */
 const KEYS: Record<string, Command> = { b: bold, i: italic, e: code, k: link };
+/** with Shift, by the key's place: what it writes there differs between keyboards */
+const SHIFTED: Record<string, Command> = { KeyX: strikethrough, Digit7: orderedList, Digit8: bulletList, Digit9: taskList };
+const level = (n: number): Command => (n ? heading(n as 1) : paragraph);
 
 export class RtEditor extends RtEditorComponent {
   #stop = new AbortController();
@@ -31,6 +35,7 @@ export class RtEditor extends RtEditorComponent {
     const { input, toolbar } = this.refs;
     const signal = this.#stop.signal;
     this.#note();
+    const tools = roving(toolbar, signal, () => input.focus());
     document.addEventListener('selectionchange', () => document.activeElement === input && this.#moved(), { signal });
     input.addEventListener('select', () => this.#moved(), { signal });
     input.addEventListener('focus', () => this.#say(), { signal });
@@ -66,7 +71,15 @@ export class RtEditor extends RtEditorComponent {
       if (e.isComposing || e.keyCode === 229 || e.defaultPrevented) return; // an IME's Enter is the IME's
       const mod = MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
       let cmd: Command | undefined;
-      if (mod && !e.altKey && !e.shiftKey) cmd = KEYS[e.key.toLowerCase()];
+      const digit = /^Digit([0-6])$/.exec(e.code)?.[1];
+      // (Ctrl+Alt writes ² and { on many keyboards)
+      if (mod && digit && e.altKey !== e.shiftKey && (e.shiftKey ? !MAC : /^\d$/.test(e.key) || MAC)) cmd = level(+digit);
+      else if (mod && e.shiftKey && !e.altKey) cmd = SHIFTED[e.code];
+      else if (mod && !e.altKey && !e.shiftKey) cmd = KEYS[e.key.toLowerCase()];
+      else if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+        if (e.key === 'F10' && tools.focus()) e.preventDefault();
+        else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') cmd = moveLines(e.key === 'ArrowUp' ? -1 : 1);
+      }
       else if (!mod && !e.altKey && !e.ctrlKey && !e.metaKey) {
         if (e.key === 'Enter' && !e.shiftKey) cmd = newline;
         else if (e.key === 'Tab') cmd = indent(e.shiftKey ? -1 : 1);
@@ -122,9 +135,14 @@ export class RtEditor extends RtEditorComponent {
     }, { signal });
     toolbar.addEventListener('click', (e) => {
       const name = target(e)?.dataset.rtCommand;
-      if (name === 'file' && this.props.files) choose(this.props.files, true, (all) => !signal.aborted && this.#hand(all));
-      const cmd = name && Object.hasOwn(commands, name) ? commands[name as keyof typeof commands] : undefined;
-      if (cmd) this.#run(cmd, true);
+      if (name) this.#do(name);
+    }, { signal });
+    // a button of the editor around this one: a command's name, or the command
+    this.root.addEventListener('rt-command', (e) => {
+      if (e.target !== this.root) return;
+      const { detail } = e as CustomEvent<string | Command>;
+      if (typeof detail === 'string') this.#do(detail);
+      else this.#run(detail, true);
     }, { signal });
   }
 
@@ -155,6 +173,18 @@ export class RtEditor extends RtEditorComponent {
     for (const { id, file } of files) this.#waiting.set(id, file.name);
     this.#waits();
     this.emit('files', { files });
+  }
+
+  #do(name: string) {
+    const { input } = this.refs;
+    if (input.disabled) return;
+    // where the preview is shown there is nothing to write in
+    if (this.props.layout !== 'split' && this.state.tab !== 'write') { this.state.tab = 'write'; requestAnimationFrame(() => this.#do(name)); return; }
+    if (name === 'file' && this.props.files) choose(this.props.files, true, (all) => !this.#stop.signal.aborted && this.#hand(all));
+    else if (name === 'undo' || name === 'redo') {
+      input.focus();
+      document.execCommand(name);
+    } else if (Object.hasOwn(commands, name)) this.#run(commands[name as keyof typeof commands], true);
   }
 
   #waits() {

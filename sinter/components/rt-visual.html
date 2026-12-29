@@ -29,34 +29,37 @@
   - files: the files the app takes, as an `<input type="file">`'s `accept`; its event `files` hands over those that were
     pasted, dropped or chosen, and `placeFile` says what stands in the text for each. Without it a file is the app's
     business (it is said that it cannot be put in here, unless the app took the paste or the drop).
+  - entries / its event `entry`: what the app adds to the menu of the button "+" and of a typed `/` (RtEntry); the event
+    says which one was chosen, and the app puts it in with `insertMarkdown`. One whose id is the editor's own (`file`,
+    `table`, `quote`, `codeBlock`, `divider`) stands in its place.
   - slot preview: <rt-editor>'s, for the markdown.
   - on a touch screen the buttons are one row above the keyboard while one writes, and `--rt-dock` on the document is the
     height of that row, for what an app has at the bottom of its page.
-  - slot toolbar: replaces the buttons. An element with `data-rt-command` runs that command and gets `aria-pressed`;
+  - slot toolbar: replaces the buttons, for the text and for its markdown. An element with `data-rt-command` runs that command and gets `aria-pressed`;
     a <select data-rt-command="style"> with the values p, 1 to 6 and code says what the line is. One with
     `data-rt-touch` is there on a touch screen only: anywhere, or only in a list (`list`) or outside of one (`text`).
 -->
-<template data-sn-props="{ value: string; label: string; mode?: 'visual' | 'markdown'; fixed?: boolean; allow?: RtFormat[]; levels?: number[]; links?: RtLink[]; complete?: boolean; layout?: 'tabs' | 'split'; placeholder?: string; rows?: number; required?: boolean; disabled?: boolean; maxlength?: number; describedby?: string; invalid?: boolean; text?: Partial<RtText>; cursors?: RtCursor[]; lead?: (href: string) => RtLead | null; files?: string }" data-sn-emits="{ change: string; cursor: RtPlace | null; mode: 'visual' | 'markdown'; files: RtFiles }">
-  <div class="rv" data-rt-editor data-sn-state="{ chosen: '', form: '', named: false, words: '', card: '', says: '', opens: '', waits: '', refused: '', inLink: false, to: '', href: '', wrong: false, over: 0, merged: false, menu: '', menuOf: '', items: [], busy: '', sheet: false, across: 0, down: 0, squares: [] }">
-    <div class="field" data-sn-show="(chosen || mode) !== 'markdown'" data-sn-class="{ off: disabled }">
+<template data-sn-props="{ value: string; label: string; mode?: 'visual' | 'markdown'; fixed?: boolean; allow?: RtFormat[]; levels?: number[]; links?: RtLink[]; complete?: boolean; layout?: 'tabs' | 'split'; placeholder?: string; rows?: number; required?: boolean; disabled?: boolean; maxlength?: number; describedby?: string; invalid?: boolean; text?: Partial<RtText>; cursors?: RtCursor[]; lead?: (href: string) => RtLead | null; files?: string; entries?: RtEntry[] }" data-sn-emits="{ entry: string; change: string; cursor: RtPlace | null; mode: 'visual' | 'markdown'; files: RtFiles }">
+  <div class="rv" data-rt-editor data-sn-state="{ chosen: '', form: '', named: false, words: '', card: '', says: '', opens: '', waits: '', refused: '', inLink: false, to: '', href: '', wrong: false, over: 0, merged: false, menu: '', menuOf: '', popId: 0, now: '', items: [], busy: '', sheet: false, across: 0, down: 0, squares: [] }">
+    <div class="field" data-sn-class="{ off: disabled, md: (chosen || mode) === 'markdown' }">
       <div class="bar" data-sn-ref="bar" data-sn-class="{ alone: fixed }">
         <div class="tools" role="toolbar" data-sn-attr="{ 'aria-label': text?.formattingOf ? text.formattingOf(label) : label + ': formatting' }" data-sn-ref="toolbar">
           <span class="group" data-sn-ref="cells" hidden>
             <button type="button" data-rt-menu="row" aria-haspopup="menu" data-sn-text="text?.row ?? 'Row'"></button>
             <button type="button" data-rt-menu="column" aria-haspopup="menu" data-sn-text="text?.column ?? 'Column'"></button>
-            <button type="button" data-rt-cell="-1" data-sn-attr="{ 'aria-label': text?.previousCell ?? 'Previous cell' }">‹</button>
-            <button type="button" data-rt-cell="1" data-sn-attr="{ 'aria-label': text?.nextCell ?? 'Next cell' }">›</button>
+            <button type="button" data-rt-cell="-1" data-sn-attr="{ 'aria-label': text?.previousCell ?? 'Previous cell' }"><rt-icon data-sn-with="{ name: 'previousCell' }"></rt-icon></button>
+            <button type="button" data-rt-cell="1" data-sn-attr="{ 'aria-label': text?.nextCell ?? 'Next cell' }"><rt-icon data-sn-with="{ name: 'nextCell' }"></rt-icon></button>
           </span>
           <slot name="toolbar">
             <span class="group">
-              <button type="button" data-rt-command="undo" data-sn-attr="{ 'aria-label': text?.undo ?? 'Undo', title: (text?.undo ?? 'Undo') + ' (' + (text?.ctrl ?? 'Ctrl') + '+Z)' }">↶</button>
-              <button type="button" data-rt-command="redo" data-sn-attr="{ 'aria-label': text?.redo ?? 'Redo', title: (text?.redo ?? 'Redo') + ' (' + (text?.ctrl ?? 'Ctrl') + '+Y)' }">↷</button>
+              <button type="button" data-rt-command="undo" data-sn-attr="{ 'aria-label': text?.undo ?? 'Undo', title: (text?.undo ?? 'Undo') + ' (' + (text?.ctrl ?? 'Ctrl') + '+Z)' }"><rt-icon data-sn-with="{ name: 'undo' }"></rt-icon></button>
+              <button type="button" data-rt-command="redo" data-sn-attr="{ 'aria-label': text?.redo ?? 'Redo', title: (text?.redo ?? 'Redo') + ' (' + (text?.ctrl ?? 'Ctrl') + '+Y)' }"><rt-icon data-sn-with="{ name: 'redo' }"></rt-icon></button>
             </span>
             <span class="group" data-rt-touch="list" hidden>
-              <button type="button" data-rt-command="outdent" data-sn-attr="{ 'aria-label': text?.outdent ?? 'Move out', title: text?.outdent ?? 'Move out' }">⇤</button>
-              <button type="button" data-rt-command="indent" data-sn-attr="{ 'aria-label': text?.indent ?? 'Move in', title: text?.indent ?? 'Move in' }">⇥</button>
-              <button type="button" data-rt-command="moveUp" data-sn-attr="{ 'aria-label': text?.moveUp ?? 'Move up', title: text?.moveUp ?? 'Move up' }">↑</button>
-              <button type="button" data-rt-command="moveDown" data-sn-attr="{ 'aria-label': text?.moveDown ?? 'Move down', title: text?.moveDown ?? 'Move down' }">↓</button>
+              <button type="button" data-rt-command="outdent" data-sn-attr="{ 'aria-label': text?.outdent ?? 'Move out', title: text?.outdent ?? 'Move out' }"><rt-icon data-sn-with="{ name: 'outdent' }"></rt-icon></button>
+              <button type="button" data-rt-command="indent" data-sn-attr="{ 'aria-label': text?.indent ?? 'Move in', title: text?.indent ?? 'Move in' }"><rt-icon data-sn-with="{ name: 'indent' }"></rt-icon></button>
+              <button type="button" data-rt-command="moveUp" data-sn-attr="{ 'aria-label': text?.moveUp ?? 'Move up', title: text?.moveUp ?? 'Move up' }"><rt-icon data-sn-with="{ name: 'moveUp' }"></rt-icon></button>
+              <button type="button" data-rt-command="moveDown" data-sn-attr="{ 'aria-label': text?.moveDown ?? 'Move down', title: text?.moveDown ?? 'Move down' }"><rt-icon data-sn-with="{ name: 'moveDown' }"></rt-icon></button>
             </span>
             <select data-rt-command="style" data-sn-attr="{ 'aria-label': text?.kind ?? 'Kind of text' }">
               <option value="p" data-sn-text="text?.paragraph ?? 'Text'"></option>
@@ -68,28 +71,26 @@
               </template>
             </select>
             <span class="group">
-              <template data-sn-if="!allow || allow.includes('bold')"><button type="button" data-rt-command="bold" class="b" data-sn-attr="{ 'aria-label': text?.bold ?? 'Bold', title: (text?.bold ?? 'Bold') + ' (' + (text?.ctrl ?? 'Ctrl') + '+B)' }">B</button></template>
-              <template data-sn-if="!allow || allow.includes('italic')"><button type="button" data-rt-command="italic" class="i" data-sn-attr="{ 'aria-label': text?.italic ?? 'Italic', title: (text?.italic ?? 'Italic') + ' (' + (text?.ctrl ?? 'Ctrl') + '+I)' }">I</button></template>
-              <template data-sn-if="!allow || allow.includes('strikethrough')"><button type="button" data-rt-command="strikethrough" class="s" data-sn-attr="{ 'aria-label': text?.strikethrough ?? 'Strikethrough', title: text?.strikethrough ?? 'Strikethrough' }">S</button></template>
-              <template data-sn-if="!allow || allow.includes('code')"><button type="button" data-rt-command="code" class="mono" data-sn-attr="{ 'aria-label': text?.code ?? 'Code', title: (text?.code ?? 'Code') + ' (' + (text?.ctrl ?? 'Ctrl') + '+E)' }">&lt;/&gt;</button></template>
-              <template data-sn-if="!allow || allow.includes('link')"><button type="button" data-rt-command="link" data-sn-attr="{ 'aria-label': text?.link ?? 'Link', title: (text?.link ?? 'Link') + ' (' + (text?.ctrl ?? 'Ctrl') + '+K)' }" data-sn-text="text?.link ?? 'Link'"></button></template>
-              <template data-sn-if="files"><button type="button" data-rt-command="file" data-sn-text="text?.file ?? 'File'"></button></template>
+              <template data-sn-if="!allow || allow.includes('bold')"><button type="button" data-rt-command="bold" data-sn-attr="{ 'aria-label': text?.bold ?? 'Bold', title: (text?.bold ?? 'Bold') + ' (' + (text?.ctrl ?? 'Ctrl') + '+B)' }"><rt-icon data-sn-with="{ name: 'bold' }"></rt-icon></button></template>
+              <template data-sn-if="!allow || allow.includes('italic')"><button type="button" data-rt-command="italic" data-sn-attr="{ 'aria-label': text?.italic ?? 'Italic', title: (text?.italic ?? 'Italic') + ' (' + (text?.ctrl ?? 'Ctrl') + '+I)' }"><rt-icon data-sn-with="{ name: 'italic' }"></rt-icon></button></template>
+              <template data-sn-if="!allow || allow.includes('strikethrough')"><button type="button" data-rt-command="strikethrough" data-sn-attr="{ 'aria-label': text?.strikethrough ?? 'Strikethrough', title: (text?.strikethrough ?? 'Strikethrough') + ' (' + (text?.ctrl ?? 'Ctrl') + '+' + (text?.shift ?? 'Shift') + '+X)' }"><rt-icon data-sn-with="{ name: 'strikethrough' }"></rt-icon></button></template>
+              <template data-sn-if="!allow || allow.includes('code')"><button type="button" data-rt-command="code" data-sn-attr="{ 'aria-label': text?.code ?? 'Code', title: (text?.code ?? 'Code') + ' (' + (text?.ctrl ?? 'Ctrl') + '+E)' }"><rt-icon data-sn-with="{ name: 'code' }"></rt-icon></button></template>
+              <template data-sn-if="!allow || allow.includes('link')"><button type="button" data-rt-command="link" data-sn-attr="{ 'aria-label': text?.link ?? 'Link', title: (text?.link ?? 'Link') + ' (' + (text?.ctrl ?? 'Ctrl') + '+K)' }"><rt-icon data-sn-with="{ name: 'link' }"></rt-icon></button></template>
             </span>
             <span class="group">
-              <template data-sn-if="!allow || allow.includes('bulletList')"><button type="button" data-rt-command="bulletList" data-sn-attr="{ 'aria-label': text?.bulletList ?? 'Bulleted list', title: text?.bulletList ?? 'Bulleted list' }">•</button></template>
-              <template data-sn-if="!allow || allow.includes('orderedList')"><button type="button" data-rt-command="orderedList" class="mono" data-sn-attr="{ 'aria-label': text?.orderedList ?? 'Numbered list', title: text?.orderedList ?? 'Numbered list' }">1.</button></template>
-              <template data-sn-if="!allow || allow.includes('taskList')"><button type="button" data-rt-command="taskList" data-sn-attr="{ 'aria-label': text?.taskList ?? 'Task list', title: text?.taskList ?? 'Task list' }">☐</button></template>
-              <template data-sn-if="!allow || allow.includes('quote')"><button type="button" data-rt-command="quote" data-sn-attr="{ 'aria-label': text?.quote ?? 'Quote', title: text?.quote ?? 'Quote' }">“</button></template>
-              <template data-sn-if="!allow || allow.includes('divider')"><button type="button" data-rt-command="divider" data-sn-attr="{ 'aria-label': text?.divider ?? 'Divider', title: text?.divider ?? 'Divider' }">―</button></template>
-              <template data-sn-if="!allow || allow.includes('table')"><button type="button" data-rt-command="table" aria-haspopup="dialog" data-sn-attr="{ 'aria-label': text?.table ?? 'Table', title: text?.table ?? 'Table' }">▦</button></template>
+              <template data-sn-if="!allow || allow.includes('bulletList')"><button type="button" data-rt-command="bulletList" data-sn-attr="{ 'aria-label': text?.bulletList ?? 'Bulleted list', title: (text?.bulletList ?? 'Bulleted list') + ' (' + (text?.ctrl ?? 'Ctrl') + '+' + (text?.shift ?? 'Shift') + '+8)' }"><rt-icon data-sn-with="{ name: 'bulletList' }"></rt-icon></button></template>
+              <template data-sn-if="!allow || allow.includes('orderedList')"><button type="button" data-rt-command="orderedList" data-sn-attr="{ 'aria-label': text?.orderedList ?? 'Numbered list', title: (text?.orderedList ?? 'Numbered list') + ' (' + (text?.ctrl ?? 'Ctrl') + '+' + (text?.shift ?? 'Shift') + '+7)' }"><rt-icon data-sn-with="{ name: 'orderedList' }"></rt-icon></button></template>
+              <template data-sn-if="!allow || allow.includes('taskList')"><button type="button" data-rt-command="taskList" data-sn-attr="{ 'aria-label': text?.taskList ?? 'Task list', title: (text?.taskList ?? 'Task list') + ' (' + (text?.ctrl ?? 'Ctrl') + '+' + (text?.shift ?? 'Shift') + '+9)' }"><rt-icon data-sn-with="{ name: 'taskList' }"></rt-icon></button></template>
+              <template data-sn-if="!allow || allow.includes('quote')"><button type="button" data-rt-command="quote" data-sn-attr="{ 'aria-label': text?.quote ?? 'Quote', title: text?.quote ?? 'Quote' }"><rt-icon data-sn-with="{ name: 'quote' }"></rt-icon></button></template>
             </span>
+            <template data-sn-if="files || entries?.length || !allow || allow.some((f) => f === 'table' || f === 'divider' || f === 'codeBlock' || f === 'quote')"><button type="button" data-rt-command="insert" aria-haspopup="menu" data-sn-attr="{ 'aria-label': text?.insert ?? 'Insert', title: text?.insert ?? 'Insert' }"><rt-icon data-sn-with="{ name: 'insert' }"></rt-icon></button></template>
             <span class="group" data-rt-touch="text" hidden>
-              <button type="button" data-rt-command="moveUp" data-sn-attr="{ 'aria-label': text?.moveUp ?? 'Move up', title: text?.moveUp ?? 'Move up' }">↑</button>
-              <button type="button" data-rt-command="moveDown" data-sn-attr="{ 'aria-label': text?.moveDown ?? 'Move down', title: text?.moveDown ?? 'Move down' }">↓</button>
+              <button type="button" data-rt-command="moveUp" data-sn-attr="{ 'aria-label': text?.moveUp ?? 'Move up', title: text?.moveUp ?? 'Move up' }"><rt-icon data-sn-with="{ name: 'moveUp' }"></rt-icon></button>
+              <button type="button" data-rt-command="moveDown" data-sn-attr="{ 'aria-label': text?.moveDown ?? 'Move down', title: text?.moveDown ?? 'Move down' }"><rt-icon data-sn-with="{ name: 'moveDown' }"></rt-icon></button>
             </span>
           </slot>
         </div>
-        <template data-sn-if="!fixed"><button type="button" class="switch" data-rt-mode="markdown" data-sn-text="text?.markdown ?? 'Markdown'"></button></template>
+        <template data-sn-if="!fixed"><button type="button" class="switch" data-sn-attr="{ 'data-rt-mode': (chosen || mode) === 'markdown' ? 'visual' : 'markdown' }" data-sn-text="(chosen || mode) === 'markdown' ? (text?.visual ?? 'Show as text') : (text?.markdown ?? 'Markdown')"></button></template>
       </div>
       <div class="link" role="group" data-sn-attr="{ 'aria-label': form === 'image' ? (text?.picture ?? 'Picture') : (text?.link ?? 'Link') }" data-sn-ref="panel" data-sn-show="form">
         <template data-sn-if="form === 'image'">
@@ -129,7 +130,14 @@
           </span>
         </template>
       </div>
-      <div class="text" data-sn-ref="host" data-sn-attr="{ 'data-placeholder': placeholder }"></div>
+      <div class="text" data-sn-ref="host" data-sn-show="(chosen || mode) !== 'markdown'" data-sn-attr="{ 'data-placeholder': placeholder }"></div>
+      <template data-sn-if="(chosen || mode) === 'markdown'">
+        <div class="source">
+          <rt-editor data-sn-with="{ value, label, layout, placeholder, rows, required, disabled, maxlength, describedby, invalid, text, cursors, files, bare: true }">
+            <slot name="preview" slot="preview"><p class="empty" data-sn-text="text?.empty ?? 'Nothing to preview.'"></p></slot>
+          </rt-editor>
+        </div>
+      </template>
       <!-- at the link the cursor is in, or the picture that is selected -->
       <div class="card" popover="manual" role="group" data-sn-ref="card" data-sn-attr="{ 'aria-label': card === 'image' ? (text?.picture ?? 'Picture') : (text?.link ?? 'Link') }">
         <template data-sn-if="card === 'link'">
@@ -149,7 +157,7 @@
           </span>
         </template>
       </div>
-      <div class="pop" popover="auto" data-sn-ref="pop" data-sn-class="{ sheet }" data-sn-attr="{ role: menu === 'size' ? 'dialog' : 'menu', 'aria-label': menuOf }">
+      <div class="pop" popover="auto" data-sn-ref="pop" data-sn-class="{ sheet }" data-sn-attr="{ id: 'rt-menu-' + popId, role: menu === 'size' ? 'dialog' : menu === 'slash' ? 'listbox' : 'menu', 'aria-label': menuOf }">
         <template data-sn-if="menu === 'size'">
           <div class="sizes">
             <div class="grid">
@@ -161,21 +169,13 @@
           </div>
         </template>
         <template data-sn-for="i in items" data-sn-key="i.action">
-          <button type="button" class="item" data-sn-class="{ gone: i.gone }" data-sn-attr="{ 'data-rt-action': i.action, role: i.on === null ? 'menuitem' : 'menuitemradio', 'aria-checked': i.on === null ? null : i.on ? 'true' : 'false', 'aria-disabled': i.off ? 'true' : null }" data-sn-text="i.name"></button>
+          <button type="button" class="item" data-sn-class="{ gone: i.gone, now: i.action === now }" data-sn-attr="{ 'data-rt-action': i.action, id: 'rt-menu-' + popId + i.action, tabindex: menu === 'slash' ? -1 : null, role: menu === 'slash' ? 'option' : i.on === null ? 'menuitem' : 'menuitemradio', 'aria-selected': menu === 'slash' ? (i.action === now ? 'true' : 'false') : null, 'aria-checked': i.on === null ? null : i.on ? 'true' : 'false', 'aria-disabled': i.off ? 'true' : null }" data-sn-text="i.name"></button>
         </template>
         <template data-sn-if="busy"><p class="busy" data-sn-text="busy"></p></template>
       </div>
       <!-- temper-ignore: no label, as nobody sees or hears it; the editor above has the name -->
       <input class="check" tabindex="-1" aria-hidden="true" autocomplete="off" data-sn-ref="check" data-sn-attr="{ value, required: required && !disabled && (chosen || mode) !== 'markdown' }">
     </div>
-    <template data-sn-if="(chosen || mode) === 'markdown'">
-      <div class="source">
-        <template data-sn-if="!fixed"><button type="button" class="switch" data-rt-mode="visual" data-sn-text="text?.visual ?? 'Show as text'"></button></template>
-        <rt-editor data-sn-with="{ value, label, layout, placeholder, rows, required, disabled, maxlength, describedby, invalid, text, cursors, files }">
-          <slot name="preview" slot="preview"><p class="empty" data-sn-text="text?.empty ?? 'Nothing to preview.'"></p></slot>
-        </rt-editor>
-      </div>
-    </template>
     <div role="status">
       <template data-sn-if="merged && (chosen || mode) !== 'markdown'"><small data-sn-text="text?.mergedCell ?? 'A merged cell was split. Its text is in the first of its cells.'"></small></template>
       <template data-sn-if="waits"><small data-sn-text="text?.uploading ? text.uploading(waits) : 'Uploading ' + waits + '…'"></small></template>
@@ -193,9 +193,10 @@
     min-width: 0;
   }
   .field { position: relative; border: 1px solid var(--rt-line); border-radius: 6px; min-width: 0; }
-  .field[hidden] { display: none; }
   .field:focus-within { border-color: color-mix(in srgb, Highlight 70%, transparent); }
   .off { opacity: 0.7; }
+  .text[hidden] { display: none; }
+  .bar .switch { margin-inline-start: auto; }
   .bar {
     display: flex;
     flex-wrap: wrap;
@@ -228,12 +229,6 @@
   .bar button:hover, .switch:hover, .link button:hover, .card :is(button, a):hover { background: var(--rt-soft); border-color: var(--rt-line); }
   .bar button[aria-pressed='true'] { background: color-mix(in srgb, currentColor 14%, transparent); border-color: var(--rt-line); }
   button:focus-visible, .card a:focus-visible, .bar select:focus-visible { outline: 2px solid Highlight; outline-offset: 1px; }
-  .bar .b { font-weight: 700; }
-  .bar .i { font-style: italic; }
-  .bar .s { text-decoration: line-through; }
-  .bar .mono { font-family: ui-monospace, monospace; }
-  .source { display: grid; gap: var(--tm-space-xs, 4px); }
-  .source > .switch { justify-self: end; border-color: var(--rt-line); }
   .link { display: grid; gap: var(--tm-space-sm, 8px); padding: 10px 12px; border-bottom: 1px solid var(--rt-line); background: var(--rt-soft); }
   .link[hidden] { display: none; }
   .link label { display: grid; gap: 2px; font-size: 0.875em; }
@@ -329,7 +324,7 @@
   .pop { padding: 6px; min-width: 12em; max-height: 80vh; overflow-y: auto; }
   .pop .item { display: block; font: inherit; color: inherit; background: none; border: 1px solid transparent; border-radius: 5px; padding: 6px 10px; cursor: pointer; text-align: start; }
   .pop .item { width: 100%; }
-  .pop .item:is(:hover, :focus-visible) { background: var(--rt-soft); }
+  .pop .item:is(:hover, :focus-visible, .now) { background: var(--rt-soft); }
   .pop .item[aria-checked='true']::before { content: '✓ '; }
   .pop .gone { color: light-dark(#b3261e, #ffb4ab); }
   .pop .item[aria-disabled] { opacity: 0.45; cursor: default; }
@@ -353,8 +348,11 @@
   /* a finger: the buttons are above the keyboard while one writes, in a row that scrolls, and the text is as high as
      it is long, as a box that scrolls in a page that scrolls is hard to move */
   @media (pointer: coarse) {
-    .bar .tools:not(:popover-open), .link:not(:popover-open) { display: none; }
-    .bar.alone { display: contents; }
+    .field:not(.md) .bar .tools:not(:popover-open), .link:not(:popover-open) { display: none; }
+    .field:not(.md) > .bar.alone { display: contents; }
+    /* over the markdown, which has a box of its own to scroll, they stay where they are */
+    .md > .bar { flex-wrap: nowrap; }
+    .md > .bar .tools { flex-wrap: nowrap; min-width: 0; overflow: auto hidden; scrollbar-width: none; }
     .tools:popover-open, .link:popover-open {
       position: fixed;
       inset: auto 0 var(--rt-keyboard, 0px) 0;

@@ -1,8 +1,8 @@
 // The commands, on text written with its selection: `«` and `»` mark it, `«»` a cursor.
 import { describe, expect, test } from 'vitest';
 import {
-  bold, bulletList, code, codeBlock, diff, heading, indent, inlineCode, italic, link, newline, orderedList,
-  pasteLink, quote, strikethrough, taskList, type Command, type TextState,
+  bold, bulletList, code, codeBlock, diff, heading, headingAt, indent, inlineCode, italic, link, moveLines, newline, orderedList,
+  paragraph, pasteLink, quote, strikethrough, table, taskList, type Command, type TextState,
 } from '../sinter/commands.js';
 
 const read = (s: string): TextState => {
@@ -154,5 +154,29 @@ describe('diff', () => {
   test('never splits a surrogate pair', () => {
     const d = diff('😀', '😃')!; // U+1F600 and U+1F603 share their high surrogate
     expect(d).toEqual({ from: 0, to: 2, insert: '😃' });
+  });
+});
+
+describe('for the toolbar the visual editor shares', () => {
+  test.each([
+    ['## T«»itle', 'T«»itle'],
+    ['«# a\n### b»', '«a\nb»'],
+    ['> qu«»oted', '> qu«»oted'],
+  ])('paragraph: %j → %j', (s, out) => expect(run(paragraph, s)).toBe(out));
+
+  test('headingAt says the level of the line', () => {
+    expect(headingAt(read('a\n### T«»itle'))).toBe(3);
+    expect(headingAt(read('#none«»'))).toBe(0);
+  });
+
+  test('moveLines', () => {
+    expect(run(moveLines(1), 'a«»\nb\nc')).toBe('b\na«»\nc');
+    expect(run(moveLines(-1), 'a\n«b\nc»')).toBe('«b\nc»\na');
+    expect(run(moveLines(-1), 'a«»\nb')).toBeNull();
+    expect(run(moveLines(1), 'a\nb«»')).toBeNull();
+  });
+
+  test('table: empty lines around it, the cursor in its first cell', () => {
+    expect(run(table(2, 2), 'a«»')).toBe('a\n\n| «» |  |\n| --- | --- |\n|  |  |');
   });
 });

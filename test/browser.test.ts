@@ -1,4 +1,4 @@
-// The fixture pages built as an app and used in Chromium, as a person types: the keys, the toolbar, the
+// The fixture pages built as an app and used in Chromium (or BROWSER=webkit), as a person types: the keys, the toolbar, the
 // undo, pasting a link, the tabs and the live preview drawn by sinter-markdown, and a form that resets
 // the value. Every page runs under `script-src 'self'; style-src 'self'; require-trusted-types-for
 // 'script'` and fails on any violation report or console error.
@@ -7,12 +7,15 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { build } from 'vite';
 import { afterAll, beforeAll, expect, test } from 'vitest';
-import { chromium, type Browser, type Page } from 'playwright';
+import * as playwright from 'playwright';
+import type { Browser, Page } from 'playwright';
 import sinter from '@tiaforge-ui/sinter/vite';
 import { app } from './app.js';
 
 const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; require-trusted-types-for 'script'";
 const a = app(`<meta http-equiv="Content-Security-Policy" content="${CSP}">`);
+/** the browser: Chromium, or with BROWSER=webkit the one of Safari */
+const ENGINE = (process.env.BROWSER ?? 'chromium') as 'chromium' | 'webkit' | 'firefox';
 const dist = join(a.root, 'dist');
 let server: Server;
 let base: string;
@@ -40,7 +43,7 @@ beforeAll(async () => {
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${(server.address() as { port: number }).port}/`;
-  browser = await chromium.launch();
+  browser = await playwright[ENGINE].launch();
 });
 afterAll(async () => {
   await browser?.close();
@@ -291,6 +294,12 @@ test('visual: shows the text as it will look, and an edit changes the markdown o
   await check();
 });
 
+/** what the menu of the button "+" puts in */
+const insert = async (p: Page, sel: string, id: string) => {
+  await p.click(`${sel} [data-rt-command=insert]`);
+  await p.click(`${sel} [data-rt-action="insert:${id}"]`);
+};
+
 test('visual: the buttons and keys, pressed as the text is where the cursor is', async () => {
   const { page: p, check } = await open('visual.html');
   await p.waitForSelector(`${TEXT} h1`);
@@ -323,7 +332,7 @@ test('visual: the buttons and keys, pressed as the text is where the cursor is',
   expect(await draft(p)).toMatch(/^Fish & chips\n\nA /);
   await p.click('#post [data-rt-command=quote]');
   expect(await draft(p)).toMatch(/^> Fish & chips\n\nA /);
-  await p.click('#post [data-rt-command=divider]');
+  await insert(p, '#post', 'divider');
   expect(await draft(p)).toMatch(/^> Fish & chips\n>\n> ___\n/);
   await check();
 });
@@ -353,7 +362,7 @@ test('visual: typing makes lists, headings and links; Enter ends them', async ()
   expect(await draft(p)).toBe('');
   expect(await p.$eval('#post .text', (e) => getComputedStyle(e, '::before').content)).toBe('"Write something"');
   await p.keyboard.type('## Shops\nOpen at www.example.com now, 5 * 3 _ *really*\n- one\ntwo\n\n1. first\n\n\n> said\n\n```code\n- x\n\n\nend');
-  expect(await draft(p)).toBe('## Shops\n\nOpen at www.example.com now, 5 * 3 _ \\*really\\*\n\n- one\n- two\n\n1. first\n\n> said\n\n```\ncode\n- x\n```\n\nend\n'); // the line end the text had
+  expect(await draft(p)).toBe('## Shops\n\nOpen at www.example.com now, 5 * 3 _ *really*\n\n- one\n- two\n\n1. first\n\n> said\n\n```\ncode\n- x\n```\n\nend\n'); // the line end the text had
   expect(await p.$eval(`${TEXT} a`, (a) => (a as HTMLElement).dataset.href)).toBe('http://www.example.com');
   await check();
 });
@@ -394,6 +403,206 @@ test('visual: a paste keeps the formats the text can have', async () => {
   await pasteInto(p, { 'text/html': html, 'text/plain': 'x' }, '#few .ProseMirror');
   expect(await p.$$('#few .ProseMirror :is(h2, ul, img)')).toHaveLength(0);
   expect(await p.textContent('#few .ProseMirror strong')).toBe('bold');
+  await check();
+});
+
+/** the text of `sel` empty, the cursor in it */
+const clear = async (p: Page, sel = TEXT) => {
+  await p.click(sel);
+  await p.keyboard.press(`${MOD}+a`);
+  await p.keyboard.press('Delete');
+};
+
+test('visual: pasted markdown is read as such, and with Shift as it is', async () => {
+  const { page: p, check } = await open('visual.html');
+  await p.waitForSelector(`${TEXT} h1`);
+  await clear(p);
+  const chat = '## Shops\n\nOpen **now**, see [the list](https://example.com/list):\n\n1. one\n2. two\n';
+  await pasteInto(p, { 'text/plain': chat });
+  expect(await draft(p)).toBe(chat);
+  expect(await p.textContent(`${TEXT} h2`)).toBe('Shops');
+  // an editor of code colors its lines, and says nothing more
+  await clear(p);
+  await pasteInto(p, { 'text/plain': '- a\n- b', 'text/html': '<div><span style="color: red">- a</span></div><div>- b</div>' });
+  expect(await p.$$eval(`${TEXT} li`, (l) => l.length)).toBe(2);
+  // a page that says how it looks is right
+  await clear(p);
+  await pasteInto(p, { 'text/plain': '**x**', 'text/html': '<p>**x**</p>' });
+  expect((await draft(p))!.trim()).toBe('\\*\\*x\\*\\*');
+  // what only looks a little like it stays
+  await clear(p);
+  await pasteInto(p, { 'text/plain': '24. December, 5 * 3 * 2, a_b_c #1' });
+  expect(await p.textContent(TEXT)).toBe('24. December, 5 * 3 * 2, a_b_c #1');
+  expect(await p.$(`${TEXT} li, ${TEXT} em`)).toBeNull();
+  // in code nothing is read
+  await clear(p);
+  await p.keyboard.type('```\n');
+  await pasteInto(p, { 'text/plain': '# a\n- b' });
+  expect(await p.textContent(`${TEXT} pre`)).toContain('# a\n- b');
+  await clear(p);
+  await p.keyboard.down('Shift');
+  await pasteInto(p, { 'text/plain': '**x**' });
+  await p.keyboard.up('Shift');
+  expect((await draft(p))!.trim()).toBe('\\*\\*x\\*\\*');
+  // without the formats
+  const few = '#few .ProseMirror';
+  await p.click(few);
+  await pasteInto(p, { 'text/plain': '# Hi **you**' }, few);
+  expect(await p.$(`${few} h1`)).toBeNull();
+  expect(await p.textContent(`${few} strong`)).toBe('you');
+  await check();
+});
+
+test('visual: typed marks become formats, and Backspace gives back what was typed', async () => {
+  const { page: p, check } = await open('visual.html');
+  await p.waitForSelector(`${TEXT} h1`);
+  await clear(p);
+  await p.keyboard.type('a **b c** d `x*y*` ~~no~~ _so_ snake_case_name 2*3*4');
+  expect(await draft(p)).toBe('a **b c** d `x*y*` ~~no~~ *so* snake_case_name 2\\*3\\*4\n');
+  expect(await p.$$eval(`${TEXT} :is(strong, code, em, s, del)`, (l) => l.map((e) => e.textContent))).toEqual(['b c', 'x*y*', 'no', 'so']);
+  await clear(p);
+  await p.keyboard.type('**b**');
+  await p.keyboard.press('Backspace');
+  expect(await p.textContent(TEXT)).toBe('**b**');
+  expect(await p.$(`${TEXT} strong`)).toBeNull();
+  await clear(p);
+  await p.keyboard.type('24. ');
+  expect(await p.$(`${TEXT} ol`)).not.toBeNull();
+  await p.keyboard.press('Backspace');
+  await p.keyboard.type('December');
+  expect(await p.$(`${TEXT} ol`)).toBeNull();
+  expect(await p.textContent(TEXT)).toBe('24. December');
+  await check();
+});
+
+test('visual: an address becomes a link with Enter, and pasted on its own', async () => {
+  const { page: p, check } = await open('visual.html');
+  await p.waitForSelector(`${TEXT} h1`);
+  await clear(p);
+  const links = () => p.$$eval(`${TEXT} a`, (l) => l.map((e) => (e as HTMLElement).dataset.href));
+  await p.keyboard.type('see www.example.com');
+  await p.keyboard.press('Enter');
+  await p.keyboard.type('next');
+  expect(await links()).toEqual(['http://www.example.com']);
+  expect(await p.$$eval(`${TEXT} > p`, (l) => l.map((e) => e.textContent))).toEqual(['see www.example.com', 'next']);
+  await clear(p);
+  await pasteInto(p, { 'text/plain': 'https://example.com/a_b' });
+  await p.keyboard.type(' and');
+  expect(await links()).toEqual(['https://example.com/a_b']);
+  expect(await p.textContent(`${TEXT} a`)).toBe('https://example.com/a_b');
+  await check();
+});
+
+test('visual: the toolbar is one stop of Tab, with the arrows inside; keys make lists and headings', async () => {
+  const { page: p, check } = await open('visual.html');
+  await p.waitForSelector(`${TEXT} h1`);
+  const now = () => p.evaluate(() => document.activeElement?.getAttribute('data-rt-command') ?? document.activeElement?.className ?? '');
+  expect(await p.$$eval('#post .tools [tabindex="0"]', (l) => l.length)).toBe(1);
+  await put(p, 'history');
+  await p.keyboard.press('Alt+F10');
+  expect(await now()).toBe('undo');
+  await p.keyboard.press('ArrowRight');
+  await p.keyboard.press('ArrowRight');
+  expect(await now()).toBe('style');
+  await p.keyboard.press('ArrowRight');
+  expect(await now()).toBe('bold');
+  await p.keyboard.press('ArrowRight');
+  expect(await now()).toBe('italic');
+  await p.keyboard.press('End');
+  expect(await now()).toBe('insert');
+  await p.keyboard.press('ArrowRight');
+  expect(await now()).toBe('undo');
+  await p.keyboard.press('Escape');
+  expect(await now()).toContain('ProseMirror');
+  await p.keyboard.press(`${MOD}+Shift+Digit7`);
+  expect(await draft(p)).toContain('1. A *short*');
+  // the first item cannot go further in, and the cursor stays
+  await p.keyboard.press('Tab');
+  expect(await now()).toContain('ProseMirror');
+  await p.keyboard.press(`${MOD}+Shift+Digit7`);
+  await p.keyboard.press(`${MOD}+Alt+Digit2`);
+  expect(await draft(p)).toContain('## A *short*');
+  await p.keyboard.press(`${MOD}+Alt+Digit0`);
+  expect(await draft(p)).toContain('\nA *short*');
+  await put(p, 'history', true);
+  await p.keyboard.press(`${MOD}+Shift+KeyX`);
+  expect(await draft(p)).toContain('~~history~~');
+  // out of the editor by keys alone
+  await put(p, 'London');
+  await p.keyboard.press('Escape');
+  await p.keyboard.press('Tab');
+  expect(await now()).not.toContain('ProseMirror');
+  await check();
+});
+
+test('visual: what is put in comes from one menu, by its button or by typing /', async () => {
+  const { page: p, check } = await open('visual.html');
+  await p.waitForSelector(`${TEXT} h1`);
+  await clear(p);
+  const names = () => p.$$eval('#post .pop .item', (l) => l.map((e) => e.textContent));
+  await p.click('#post [data-rt-command=insert]');
+  expect(await names()).toEqual(['Link to…', 'File', 'Table', 'Saying', 'Code', 'Divider']);
+  await p.waitForFunction(() => document.activeElement?.getAttribute('data-rt-action') === 'insert:page');
+  await p.keyboard.press('ArrowDown');
+  await p.keyboard.press('Home');
+  await p.keyboard.press('Enter');
+  expect(await p.textContent('#entry')).toBe('page');
+  await p.keyboard.type('up /');
+  await p.waitForSelector('#post .pop[role=listbox]:popover-open');
+  expect(await p.getAttribute(TEXT, 'aria-activedescendant')).toBe(await p.getAttribute('#post .pop .now', 'id'));
+  await p.keyboard.type('div');
+  expect(await names()).toEqual(['Divider']);
+  await p.keyboard.press('Enter');
+  expect(await p.isVisible('#post .pop')).toBe(false);
+  await p.keyboard.type('/heading');
+  await p.keyboard.press('ArrowDown');
+  await p.keyboard.press('Enter');
+  await p.keyboard.type('Low');
+  expect(await draft(p)).toBe('up\n\n---\n\n## Low\n');
+  // a / that is one, and a menu nobody wants
+  await p.keyboard.press('Enter');
+  await p.keyboard.type('and/or /');
+  await p.waitForSelector('#post .pop:popover-open');
+  await p.keyboard.press('Escape');
+  expect(await p.isVisible('#post .pop')).toBe(false);
+  await p.keyboard.type('x');
+  expect(await draft(p)).toBe('up\n\n---\n\n## Low\n\nand/or /x\n');
+  await p.keyboard.type(' /say');
+  await p.waitForSelector('#post .pop:popover-open');
+  await p.keyboard.press('Enter');
+  expect(await p.textContent('#entry')).toBe('quote');
+  expect(await draft(p)).toBe('up\n\n---\n\n## Low\n\nand/or /x\n');
+  await check();
+});
+
+test('visual: the same buttons work on the markdown', async () => {
+  const { page: p, check } = await open('visual.html');
+  await p.waitForSelector(`${TEXT} h1`);
+  await p.click('#post [data-rt-mode=markdown]');
+  await p.waitForSelector('#post textarea');
+  expect(await p.$$eval('#post [role=toolbar]', (l) => l.filter((e) => e.checkVisibility()).length)).toBe(1);
+  const at = (word: string, to = word) => p.$eval('#post textarea', (t, [word, to]) => {
+    const el = t as HTMLTextAreaElement, i = el.value.indexOf(word!);
+    el.focus();
+    el.setSelectionRange(i, i + to!.length);
+  }, [word, to]);
+  await at('history');
+  await p.click('#post [data-rt-command=bold]');
+  expect(await draft(p)).toContain('A *short* **history** of');
+  await at('Fish');
+  expect(await p.$eval('#post select', (s) => (s as HTMLSelectElement).value)).toBe('1');
+  await p.selectOption('#post select', '3');
+  expect(await draft(p)).toMatch(/^### Fish & chips\n/);
+  await p.selectOption('#post select', 'p');
+  expect(await draft(p)).toMatch(/^Fish & chips\n/);
+  await at('See');
+  await insert(p, '#post', 'divider');
+  expect(await draft(p)).toContain('---');
+  await insert(p, '#post', 'page');
+  expect(await p.textContent('#entry')).toBe('page');
+  expect(await p.evaluate(() => document.activeElement?.tagName)).toBe('TEXTAREA');
+  await p.click('#post [data-rt-mode=visual]');
+  await p.waitForSelector(`${TEXT} hr`);
   await check();
 });
 
@@ -621,14 +830,13 @@ test('text: every word of both editors is the one the page gives', async () => {
     }
     return [...said].sort();
   });
-  const GLYPHS = ['</>', '1.', 'B', 'I', 'S', '•', '☐', '“'];
-  const BUTTONS = ['Aufgabenliste', 'Aufzählung', 'Durchgestrichen', 'Fett', 'Fett (Strg+B)', 'Kursiv', 'Kursiv (Strg+I)',
-    'Nummerierte Liste', 'Quelltext', 'Quelltext (Strg+E)', 'Verweis', 'Verweis (Strg+K)', 'Zitat'];
+  const BUTTONS = ['Aufgabenliste', 'Aufgabenliste (Strg+Umschalt+9)', 'Aufzählung', 'Aufzählung (Strg+Umschalt+8)', 'Durchgestrichen', 'Durchgestrichen (Strg+Umschalt+X)',
+    'Fett', 'Fett (Strg+B)', 'Kursiv', 'Kursiv (Strg+I)', 'Nummerierte Liste', 'Nummerierte Liste (Strg+Umschalt+7)', 'Quelltext', 'Quelltext (Strg+E)', 'Verweis', 'Verweis (Strg+K)', 'Zitat'];
   const sorted = (...all: string[]) => all.sort();
-  const VISUAL = [...GLYPHS, ...BUTTONS, '―', 'Trennlinie', 'Text', 'Text: Formatierung', 'Art des Textes', 'Fließtext', 'Quelltextblock',
+  const VISUAL = [...BUTTONS, 'Einfügen', 'Text', 'Text: Formatierung', 'Art des Textes', 'Fließtext', 'Quelltextblock',
     'Überschrift 1', 'Überschrift 2', 'Überschrift 3', 'Überschrift 4', 'Als "Markdown"', 'Führt zu', 'Eine Adresse', 'Seite',
     'Adresse', 'beispiel.de oder name@beispiel.de', 'Verweis setzen', 'Abbrechen', 'Erledigt',
-    '▦', '↶', '↷', '⇤', '⇥', '↑', '↓', 'Rückgängig', 'Rückgängig (Strg+Z)', 'Wiederholen', 'Wiederholen (Strg+Y)', 'Einrücken', 'Ausrücken', 'Hinauf', 'Hinunter', 'Tabelle', 'Zeile', 'Spalte', '‹', 'Vorige Zelle', '›', 'Nächste Zelle'];
+    'Rückgängig', 'Rückgängig (Strg+Z)', 'Wiederholen', 'Wiederholen (Strg+Y)', 'Einrücken', 'Ausrücken', 'Hinauf', 'Hinunter', 'Zeile', 'Spalte', 'Vorige Zelle', 'Nächste Zelle'];
   expect(await words('#visual')).toEqual(sorted(...VISUAL));
   expect(await p.$eval('#visual pre', (pre) => getComputedStyle(pre, '::before').content)).toBe('"Als \\"Markdown\\""');
 
@@ -647,10 +855,14 @@ test('text: every word of both editors is the one the page gives', async () => {
   await p.click('#visual [data-rt-link=cancel]');
 
   // the markdown's editor has them too
+  await p.click('#visual [data-rt-command=insert]');
+  expect(await words('#visual .pop')).toEqual(sorted('Tabelle', 'Trennlinie', 'Quelltextblock', 'Zitat'));
+  await p.keyboard.press('Escape');
   await p.click('#visual [data-rt-mode=markdown]');
   await p.waitForSelector('#visual textarea');
-  expect(await words('#visual .source')).toEqual(sorted('⇤', '⇥', 'Einrücken', 'Ausrücken', ...GLYPHS, ...BUTTONS, 'H', 'Überschrift', 'Formatierung', 'Als Text zeigen', 'Text', 'Text: Vorschau', 'Nichts anzuzeigen.'));
-  expect(await words('#source')).toEqual(sorted('⇤', '⇥', 'Einrücken', 'Ausrücken', ...GLYPHS, ...BUTTONS, 'H', 'Überschrift', 'Formatierung', 'Kommentar', 'Schreiben', 'Vorschau'));
+  expect(await words('#visual .source')).toEqual(sorted('Formatierung', 'Text', 'Text: Vorschau', 'Nichts anzuzeigen.'));
+  expect(await p.textContent('#visual .switch')).toBe('Als Text zeigen');
+  expect(await words('#source')).toEqual(sorted('Einrücken', 'Ausrücken', ...BUTTONS, 'Überschrift', 'Formatierung', 'Kommentar', 'Schreiben', 'Vorschau'));
 
   // one word given: the others stay English
   expect(await p.getAttribute('#one [data-rt-command=bold]', 'title')).toBe('Strong (Ctrl+B)');
@@ -665,12 +877,12 @@ const cell = (row: number, col: number) => `#list tr:nth-child(${row}) > td:nth-
 test('table: a size, words into its cells, a column and a row moved by their menus, one undo each', async () => {
   const { page: p, check } = await open('visual.html');
   await p.click('#list p');
-  await p.click('#list [data-rt-command=table]');
+  await insert(p, '#list', 'table');
   await p.hover('#list [data-rt-size="2 2"]');
   expect((await p.textContent('#list .sizes p'))).toBe('2 × 2');
   await p.keyboard.press('Escape');
   expect(await p.isVisible('#list .pop')).toBe(false);
-  await p.click('#list [data-rt-command=table]');
+  await insert(p, '#list', 'table');
   await p.click('#list [data-rt-size="2 2"]');
   await p.keyboard.type('Day');
   await p.keyboard.press('Tab');
@@ -685,7 +897,9 @@ test('table: a size, words into its cells, a column and a row moved by their men
   expect(await markdown(p)).toBe(LIST);
 
   await p.click(cell(3, 2));
-  expect(await p.getAttribute('#list [data-rt-command=table]', 'aria-pressed')).toBe('true');
+  await p.click('#list [data-rt-command=insert]');
+  expect(await p.getAttribute('#list [data-rt-action="insert:table"]', 'aria-disabled')).toBe('true');
+  await p.keyboard.press('Escape');
   expect(await p.isDisabled('#list [data-rt-command=bulletList]')).toBe(true);
   await p.click(`${cell(1, 2)} > [data-rt-handle=column]`);
   // the first choice has the focus, and the keys go through them
@@ -760,7 +974,7 @@ test('table: on a phone the menus are at the bottom', async () => {
   expect(await markdown(p)).toContain('| Salad | 2 |');
   await p.click('#list p');
   expect(await p.isVisible('#list [data-rt-menu=column]')).toBe(false);
-  await p.click('#list [data-rt-command=table]');
+  await insert(p, '#list', 'table');
   expect(await p.$$eval('#list .rt-table:first-of-type td', (l) => l.length)).toBeGreaterThan(8);
   expect(await markdown(p)).toContain('|  |  |  |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |\n');
   await check();
@@ -973,7 +1187,7 @@ test('visual: a picture is described, replaced and removed from its card', async
   await p.click(`${CARD} [data-rt-card=remove]`);
   expect(await draft(p)).not.toContain('ship.png');
   // and from the toolbar
-  const [more] = await Promise.all([p.waitForEvent('filechooser'), p.click('#post [data-rt-command=file]')]);
+  const [more] = await Promise.all([p.waitForEvent('filechooser'), insert(p, '#post', 'file')]);
   await more.setFiles({ name: 'cat.png', mimeType: 'image/png', buffer: Buffer.from('x') });
   await stand(p, '#post', (await ids(p))[0]!, '![cat](/cat.png)');
   expect(await draft(p)).toContain('![cat](/cat.png)');

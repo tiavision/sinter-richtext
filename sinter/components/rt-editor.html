@@ -22,44 +22,47 @@
   - its event `cursor`: where the writer is in the markdown (RtPlace), to tell the others; null when they leave.
   - files / its event: the files the app takes (an `accept`), and those that were pasted, dropped or chosen; `placeFile`
     puts in what stands for one, at the cursor.
+  - bare: no buttons and no frame, inside an editor that has both (<rt-visual>).
   - slot preview: what the Preview shows; rendered only while it is shown.
   - slot toolbar: replaces the buttons; any element with `data-rt-command="bold"` (a CommandName) runs
     that command, so an app's own buttons keep the keys and the undo.
 -->
-<template data-sn-props="{ value: string; label: string; layout?: 'tabs' | 'split'; placeholder?: string; rows?: number; required?: boolean; disabled?: boolean; maxlength?: number; describedby?: string; invalid?: boolean; text?: Partial<RtText>; cursors?: RtCursor[]; files?: string }" data-sn-emits="{ change: string; cursor: RtPlace | null; files: RtFiles }">
-  <div class="rt" data-rt-editor data-sn-state="{ tab: 'write', holding: false, held: '', waits: '', refused: '' }" data-sn-class="{ split: layout === 'split' }">
-    <div class="bar">
+<template data-sn-props="{ value: string; label: string; layout?: 'tabs' | 'split'; placeholder?: string; rows?: number; required?: boolean; disabled?: boolean; maxlength?: number; describedby?: string; invalid?: boolean; text?: Partial<RtText>; cursors?: RtCursor[]; files?: string; bare?: boolean }" data-sn-emits="{ change: string; cursor: RtPlace | null; files: RtFiles }">
+  <div class="rt" data-rt-editor data-sn-state="{ tab: 'write', holding: false, held: '', waits: '', refused: '' }" data-sn-class="{ split: layout === 'split', bare }">
+    <div class="bar" data-sn-show="!bare || layout !== 'split'">
       <template data-sn-if="layout !== 'split'">
         <div class="tabs" role="tablist" data-sn-attr="{ 'aria-label': label }">
           <button type="button" role="tab" data-sn-attr="{ 'aria-selected': tab === 'write' ? 'true' : 'false' }" data-sn-on-click="tab = 'write'" data-sn-text="text?.write ?? 'Write'"></button>
           <button type="button" role="tab" data-sn-attr="{ 'aria-selected': tab === 'preview' ? 'true' : 'false' }" data-sn-on-click="tab = 'preview'" data-sn-text="text?.preview ?? 'Preview'"></button>
         </div>
       </template>
-      <div class="tools" role="toolbar" data-sn-attr="{ 'aria-label': text?.formatting ?? 'Formatting' }" data-sn-ref="toolbar" data-sn-show="layout === 'split' || tab === 'write'">
+      <div class="tools" role="toolbar" data-sn-attr="{ 'aria-label': text?.formatting ?? 'Formatting' }" data-sn-ref="toolbar" data-sn-show="!bare && (layout === 'split' || tab === 'write')">
+        <template data-sn-if="!bare">
         <slot name="toolbar">
           <span class="group">
-            <button type="button" data-rt-command="heading" data-sn-attr="{ 'aria-label': text?.heading ?? 'Heading', title: text?.heading ?? 'Heading' }">H</button>
-            <button type="button" data-rt-command="bold" class="b" data-sn-attr="{ 'aria-label': text?.bold ?? 'Bold', title: (text?.bold ?? 'Bold') + ' (' + (text?.ctrl ?? 'Ctrl') + '+B)' }">B</button>
-            <button type="button" data-rt-command="italic" class="i" data-sn-attr="{ 'aria-label': text?.italic ?? 'Italic', title: (text?.italic ?? 'Italic') + ' (' + (text?.ctrl ?? 'Ctrl') + '+I)' }">I</button>
-            <button type="button" data-rt-command="strikethrough" class="s" data-sn-attr="{ 'aria-label': text?.strikethrough ?? 'Strikethrough', title: text?.strikethrough ?? 'Strikethrough' }">S</button>
+            <button type="button" data-rt-command="heading" data-sn-attr="{ 'aria-label': text?.heading ?? 'Heading', title: text?.heading ?? 'Heading' }"><rt-icon data-sn-with="{ name: 'heading' }"></rt-icon></button>
+            <button type="button" data-rt-command="bold" data-sn-attr="{ 'aria-label': text?.bold ?? 'Bold', title: (text?.bold ?? 'Bold') + ' (' + (text?.ctrl ?? 'Ctrl') + '+B)' }"><rt-icon data-sn-with="{ name: 'bold' }"></rt-icon></button>
+            <button type="button" data-rt-command="italic" data-sn-attr="{ 'aria-label': text?.italic ?? 'Italic', title: (text?.italic ?? 'Italic') + ' (' + (text?.ctrl ?? 'Ctrl') + '+I)' }"><rt-icon data-sn-with="{ name: 'italic' }"></rt-icon></button>
+            <button type="button" data-rt-command="strikethrough" data-sn-attr="{ 'aria-label': text?.strikethrough ?? 'Strikethrough', title: (text?.strikethrough ?? 'Strikethrough') + ' (' + (text?.ctrl ?? 'Ctrl') + '+' + (text?.shift ?? 'Shift') + '+X)' }"><rt-icon data-sn-with="{ name: 'strikethrough' }"></rt-icon></button>
           </span>
           <span class="group">
-            <button type="button" data-rt-command="quote" data-sn-attr="{ 'aria-label': text?.quote ?? 'Quote', title: text?.quote ?? 'Quote' }">“</button>
-            <button type="button" data-rt-command="code" class="mono" data-sn-attr="{ 'aria-label': text?.code ?? 'Code', title: (text?.code ?? 'Code') + ' (' + (text?.ctrl ?? 'Ctrl') + '+E)' }">&lt;/&gt;</button>
-            <button type="button" data-rt-command="link" data-sn-attr="{ 'aria-label': text?.link ?? 'Link', title: (text?.link ?? 'Link') + ' (' + (text?.ctrl ?? 'Ctrl') + '+K)' }" data-sn-text="text?.link ?? 'Link'"></button>
-            <template data-sn-if="files"><button type="button" data-rt-command="file" data-sn-text="text?.file ?? 'File'"></button></template>
+            <button type="button" data-rt-command="quote" data-sn-attr="{ 'aria-label': text?.quote ?? 'Quote', title: text?.quote ?? 'Quote' }"><rt-icon data-sn-with="{ name: 'quote' }"></rt-icon></button>
+            <button type="button" data-rt-command="code" data-sn-attr="{ 'aria-label': text?.code ?? 'Code', title: (text?.code ?? 'Code') + ' (' + (text?.ctrl ?? 'Ctrl') + '+E)' }"><rt-icon data-sn-with="{ name: 'code' }"></rt-icon></button>
+            <button type="button" data-rt-command="link" data-sn-attr="{ 'aria-label': text?.link ?? 'Link', title: (text?.link ?? 'Link') + ' (' + (text?.ctrl ?? 'Ctrl') + '+K)' }"><rt-icon data-sn-with="{ name: 'link' }"></rt-icon></button>
+            <template data-sn-if="files"><button type="button" data-rt-command="file" data-sn-attr="{ 'aria-label': text?.file ?? 'File', title: text?.file ?? 'File' }"><rt-icon data-sn-with="{ name: 'file' }"></rt-icon></button></template>
           </span>
           <span class="group">
-            <button type="button" data-rt-command="bulletList" data-sn-attr="{ 'aria-label': text?.bulletList ?? 'Bulleted list', title: text?.bulletList ?? 'Bulleted list' }">•</button>
-            <button type="button" data-rt-command="orderedList" class="mono" data-sn-attr="{ 'aria-label': text?.orderedList ?? 'Numbered list', title: text?.orderedList ?? 'Numbered list' }">1.</button>
-            <button type="button" data-rt-command="taskList" data-sn-attr="{ 'aria-label': text?.taskList ?? 'Task list', title: text?.taskList ?? 'Task list' }">☐</button>
+            <button type="button" data-rt-command="bulletList" data-sn-attr="{ 'aria-label': text?.bulletList ?? 'Bulleted list', title: (text?.bulletList ?? 'Bulleted list') + ' (' + (text?.ctrl ?? 'Ctrl') + '+' + (text?.shift ?? 'Shift') + '+8)' }"><rt-icon data-sn-with="{ name: 'bulletList' }"></rt-icon></button>
+            <button type="button" data-rt-command="orderedList" data-sn-attr="{ 'aria-label': text?.orderedList ?? 'Numbered list', title: (text?.orderedList ?? 'Numbered list') + ' (' + (text?.ctrl ?? 'Ctrl') + '+' + (text?.shift ?? 'Shift') + '+7)' }"><rt-icon data-sn-with="{ name: 'orderedList' }"></rt-icon></button>
+            <button type="button" data-rt-command="taskList" data-sn-attr="{ 'aria-label': text?.taskList ?? 'Task list', title: (text?.taskList ?? 'Task list') + ' (' + (text?.ctrl ?? 'Ctrl') + '+' + (text?.shift ?? 'Shift') + '+9)' }"><rt-icon data-sn-with="{ name: 'taskList' }"></rt-icon></button>
           </span>
           <!-- a phone has no Tab key -->
           <span class="group touch">
-            <button type="button" data-rt-command="outdent" data-sn-attr="{ 'aria-label': text?.outdent ?? 'Move out', title: text?.outdent ?? 'Move out' }">⇤</button>
-            <button type="button" data-rt-command="indent" data-sn-attr="{ 'aria-label': text?.indent ?? 'Move in', title: text?.indent ?? 'Move in' }">⇥</button>
+            <button type="button" data-rt-command="outdent" data-sn-attr="{ 'aria-label': text?.outdent ?? 'Move out', title: text?.outdent ?? 'Move out' }"><rt-icon data-sn-with="{ name: 'outdent' }"></rt-icon></button>
+            <button type="button" data-rt-command="indent" data-sn-attr="{ 'aria-label': text?.indent ?? 'Move in', title: text?.indent ?? 'Move in' }"><rt-icon data-sn-with="{ name: 'indent' }"></rt-icon></button>
           </span>
         </slot>
+        </template>
       </div>
     </div>
     <div class="panes">
@@ -96,7 +99,9 @@
   }
   .tabs, .tools, .group { display: flex; flex-wrap: wrap; gap: 2px; }
   .tools { gap: 2px 10px; }
-  .tools[hidden], .touch { display: none; }
+  .bar[hidden], .tools[hidden], .touch { display: none; }
+  .bare { border: 0; }
+  .bare > .bar { border-radius: 0; background: none; }
   button {
     font: inherit;
     font-size: 0.875em;
@@ -112,10 +117,6 @@
   button:hover { background: var(--rt-soft); border-color: var(--rt-line); }
   button:focus-visible { outline: 2px solid Highlight; outline-offset: 1px; }
   [role='tab'][aria-selected='true'] { border-color: var(--rt-line); background: Canvas; font-weight: 600; }
-  .b { font-weight: 700; }
-  .i { font-style: italic; }
-  .s { text-decoration: line-through; }
-  .mono { font-family: ui-monospace, monospace; }
   .panes { display: grid; }
   textarea {
     grid-area: 1 / 1;

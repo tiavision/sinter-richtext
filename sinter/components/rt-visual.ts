@@ -4,23 +4,27 @@ import { dropCursor } from 'prosemirror-dropcursor';
 import { baseKeymap, chainCommands, exitCode } from 'prosemirror-commands';
 import { gapCursor } from 'prosemirror-gapcursor';
 import { history, redo, redoDepth, undo, undoDepth } from 'prosemirror-history';
+import { undoInputRule } from 'prosemirror-inputrules';
 import { keymap } from 'prosemirror-keymap';
 import { Fragment, Slice, type Node, type Schema } from 'prosemirror-model';
 import { liftListItem, sinkListItem, splitListItem } from 'prosemirror-schema-list';
-import { EditorState, NodeSelection, TextSelection, type Command } from 'prosemirror-state';
+import { EditorState, NodeSelection, TextSelection, type Command, type Transaction } from 'prosemirror-state';
 import { handlePaste as pasteCells, tableEditing } from 'prosemirror-tables';
 import { EditorView, type NodeView } from 'prosemirror-view';
 import type { RtMenuItem } from '../menu.js';
+import { heading, headingAt, table as tableText, type Command as TextCommand } from '../commands.js';
 import { Moves } from '../flag.js';
 import type { RtInsert } from '../insert.js';
 import { choose, filesOf, sort, type RtPlaced } from '../files.js';
+import { roving } from '../roving.js';
 import type { RtLead, RtPlace } from '../sinter.types.js';
 import { mergeText } from '../text.js';
 import { address } from '../visual/address.js';
-import { afterCode, describe, formats, imageAt, insertDivider, insertNodes, leaveCode, linkAt, linkText, listAt, mark, move, plainAtStart, replaceBlocks, rules, setLink, setStyle, styleAt, toggleList, toggleQuote, tidy, unlink } from '../visual/commands.js';
+import { afterCode, describe, formats, imageAt, insertDivider, insertNodes, leaveCode, linkAt, linkText, linkBefore, listAt, mark, move, pasteLink, plainAtStart, replaceBlocks, rules, setLink, setStyle, sink, styleAt, toggleList, toggleQuote, tidy, unlink } from '../visual/commands.js';
 import { reveal } from '../visual/reveal.js';
 import { MarkdownText } from '../visual/document.js';
 import { others } from '../visual/others.js';
+import { asSlice, fromMarkdown, isMarkdown, saysNothing } from '../visual/paste.js';
 import { stay } from '../visual/patch.js';
 import { readBlocks, Unsupported } from '../visual/read.js';
 import { levelOf, pasted, schemaFor } from '../visual/schema.js';
@@ -56,12 +60,28 @@ export class RtVisual extends RtVisualComponent {
   /** the card stays away: the writer is typing, or has closed it */
   #quiet = false;
   #frame = 0;
+  #tools!: { focus: () => boolean };
+  /** a paste without its formats was asked for (Ctrl+Shift+V) */
+  #plain = false;
+  /** Escape was pressed: the next Tab leaves the text, from a list too */
+  #leaving = false;
+  /** a `/` that was typed, and the menu for what is typed after it: where it is */
+  #slash: number | null = null;
+  #slashed = false;
+  /** what the menu stands at */
+  #anchor: () => { left: number; top: number; bottom: number } = () => this.refs.toolbar.getBoundingClientRect();
 
   get #mode(): 'visual' | 'markdown' {
     return ((this.state.chosen || this.props.mode) === 'markdown' ? 'markdown' : 'visual');
   }
 
+  /** The <rt-editor> that shows the markdown. */
+  get #source(): HTMLElement | null {
+    return this.#mode === 'markdown' ? this.root.querySelector<HTMLElement>('.source [data-rt-editor]') : null;
+  }
+
   connected() {
+    this.state.popId = ++menus;
     const signal = this.#stop.signal;
     const { host, panel, check, card } = this.refs;
     this.#allow = JSON.stringify([this.props.allow, this.props.levels]);
@@ -74,6 +94,7 @@ export class RtVisual extends RtVisualComponent {
           role: 'textbox', 'aria-multiline': 'true', 'aria-label': label,
           ...(describedby ? { 'aria-describedby': describedby } : {}), ...(invalid ? { 'aria-invalid': 'true' } : {}),
           ...(required ? { 'aria-required': 'true' } : {}), ...(disabled ? { 'aria-disabled': 'true' } : {}),
+          ...(this.#slash === null ? {} : { 'aria-controls': `rt-menu-${this.state.popId}`, 'aria-activedescendant': `rt-menu-${this.state.popId}${this.state.now}` }),
         };
       },
       nodeViews: {
@@ -92,10 +113,23 @@ export class RtVisual extends RtVisualComponent {
         this.#waits();
         this.#follow();
         this.#say();
+        this.#complete(tr);
+      },
+      // (before the keys of the text)
+      handleKeyDown: (_, e) => this.#slashKey(e),
+      // `/` at the start of a word: the menu, unless a finger writes, which has the button beside it
+      handleTextInput: (view, from, _to, text) => {
+        const { parent, parentOffset } = view.state.doc.resolve(from);
+        this.#slashed = text === '/' && !this.#fingers && !parent.type.spec.code && /(?:^|\s)$/.test(parent.textBetween(0, parentOffset, null, ' '));
+        return false;
       },
       handleScrollToSelection: () => { this.#reveal(); return true; },
       handleDOMEvents: {
-        paste: (_, e) => this.#came(e, e.clipboardData, this.#view.state.selection.from),
+        keydown: (_, e) => {
+          if (e.key !== 'Tab' && e.key !== 'Shift') this.#leaving = e.key === 'Escape' && !this.state.card;
+          return false;
+        },
+        paste: (_, e) => (this.#plain = false, this.#came(e, e.clipboardData, this.#view.state.selection.from)),
         drop: (view, e) => !view.dragging && this.#came(e, e.dataTransfer, view.posAtCoords({ left: e.clientX, top: e.clientY })?.pos ?? view.state.selection.from),
       },
       // a click on what is selected already changes nothing, but brings its card back
@@ -117,16 +151,28 @@ export class RtVisual extends RtVisualComponent {
         if (one) return new Slice(one.content, 0, 0);
         return cellAt(view.state) ? intoCell(whole.slice, this.#schema) : whole.slice;
       },
+      // (asked only for a text without HTML, or when it is to come in as it is)
+      clipboardTextParser: (_text, _at, plain) => {
+        this.#plain = plain;
+        return undefined as unknown as Slice;
+      },
       clipboardTextSerializer: (slice) => cellText(slice) ?? slice.content.textBetween(0, slice.content.size, '\n\n', (n) => n.type.spec.leafText?.(n) ?? ''),
       handlePaste: (view, event, slice) => {
         const { clipboardData } = event, text = clipboardData?.getData('text/plain') ?? '';
         if (this.#pasteAddress(text)) return true;
-        const { table } = this.#schema.nodes;
-        if (!table || view.state.selection.$from.parent.type.spec.code) return false;
+        const { table } = this.#schema.nodes, html = clipboardData?.getData('text/html') ?? '';
+        if (view.state.selection.$from.parent.type.spec.code) return false;
+        const read = this.#pasteMarkdown(text, html);
+        if (read) slice = table && cellAt(view.state) ? intoCell(read, this.#schema) : read;
+        const as = () => {
+          if (read) view.dispatch(view.state.tr.replaceSelection(slice).scrollIntoView().setMeta('paste', true).setMeta('uiEvent', 'paste'));
+          return !!read;
+        };
+        if (!table) return as();
         // a spreadsheet that gives nothing but text
-        const rows = !clipboardData?.getData('text/html') && text.includes('\t') ? readCells(text) : [];
+        const rows = !read && !html && text.includes('\t') ? readCells(text) : [];
         const own = rows.length > 1 || (rows.length && cellAt(view.state)) ? tableOf(this.#schema, rows) : onlyTable(slice);
-        if (!own) return false;
+        if (!own) return as();
         if (cellAt(view.state)) return pasteCells(view, event, new Slice(Fragment.from(own), 0, 0));
         return insertNodes([own], true)(view.state, view.dispatch, view);
       },
@@ -135,6 +181,7 @@ export class RtVisual extends RtVisualComponent {
     this.#draw();
     this.#count();
     this.#name();
+    this.#tools = roving(this.refs.toolbar, signal, () => this.#back());
 
     this.root.addEventListener('mousedown', (e) => {
       // a button leaves the selection in the text
@@ -161,7 +208,13 @@ export class RtVisual extends RtVisualComponent {
       const text = (e as CustomEvent<unknown>).detail;
       if (typeof text === 'string') { this.emit('change', text); return; }
       const el = e.target as HTMLSelectElement;
-      if (el.dataset.rtCommand === 'style') this.#run(setStyle(this.#schema, el.value));
+      if (el.dataset.rtCommand !== 'style') return;
+      if (this.#source) this.#order(el.value === 'p' ? 'paragraph' : el.value === 'code' ? 'codeBlock' : toHeading(+el.value));
+      else this.#run(setStyle(this.#schema, el.value));
+    }, { signal });
+    // the line of the markdown the writer is in
+    this.root.addEventListener('cursor', (e) => {
+      if (e.target !== this.root && this.#source) this.#follow();
     }, { signal });
     panel.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') this.#closeForm();
@@ -266,22 +319,33 @@ export class RtVisual extends RtVisualComponent {
       const at = listAt(state.selection.$from);
       return !!at && splitListItem(li!, { checked: at.item.attrs.checked === null ? null : false })(state, dispatch);
     };
+    // after Escape, Tab goes on in the page
+    const stays = (command: Command): Command => (state, dispatch, view) => !this.#leaving && command(state, dispatch, view);
     const fresh = EditorState.create({
       doc: this.#text.open(value),
       plugins: [
         rules(s, !!this.props.complete),
         history(),
+        keymap({ Enter: linkBefore(!!this.props.complete) }),
         keymap({
           'Mod-z': undo, 'Mod-y': redo, 'Shift-Mod-z': redo,
           'Mod-b': mark(s, 'bold'), 'Mod-i': mark(s, 'italic'), 'Mod-e': mark(s, 'code'),
           'Mod-k': () => !!s.marks.link && (this.#openLink(), true),
           Enter: chainCommands(breakCell, replaceBlocks, leaveCode, ...(li ? [split] : [])),
           'Shift-Enter': chainCommands(breakCell, exitCode, newLine),
-          Backspace: plainAtStart,
+          // what typing just made of itself is again what was typed
+          Backspace: chainCommands(undoInputRule, plainAtStart),
           ArrowRight: afterCode,
           Escape: () => !!this.state.card && (this.#hush(), true),
+          'Alt-F10': () => this.#tools.focus(),
           'Alt-ArrowUp': move(-1), 'Alt-ArrowDown': move(1),
-          Tab: chainCommands(nextCell(1), ...(li ? [sinkListItem(li)] : [])), 'Shift-Tab': chainCommands(nextCell(-1), ...(li ? [liftListItem(li)] : [])),
+          Tab: stays(chainCommands(nextCell(1), ...(li ? [sink(li)] : []))), 'Shift-Tab': stays(chainCommands(nextCell(-1), ...(li ? [liftListItem(li)] : []))),
+          'Shift-Mod-x': mark(s, 'strikethrough'), 'Shift-Mod-7': toggleList(s, 'orderedList'), 'Shift-Mod-8': toggleList(s, 'bulletList'), 'Shift-Mod-9': toggleList(s, 'taskList'),
+          ...Object.fromEntries([0, 1, 2, 3, 4, 5, 6].flatMap((n) => {
+            // (a Mac takes pictures of the screen with ⌘⇧3 to 5, and Ctrl+Alt writes ² and { on many keyboards)
+            const style: Command = (state, d, view) => (n ? this.#heading(n) : setStyle(s, 'p')(state, d, view));
+            return [[`Mod-Alt-${n}`, style], ...(MAC ? [] : [[`Ctrl-Shift-${n}`, style]])];
+          })),
         }),
         keymap(baseKeymap),
         gapCursor(),
@@ -365,12 +429,16 @@ export class RtVisual extends RtVisualComponent {
   #show(mode: 'visual' | 'markdown') {
     this.state.chosen = mode;
     this.state.form = '';
-    this.#dock();
+    this.#closeMenu();
     this.emit('mode', mode);
     if (mode === 'visual') {
       this.#take();
+      this.#follow();
       requestAnimationFrame(() => this.#view.focus());
-    } else requestAnimationFrame(() => this.root.querySelector('textarea')?.focus());
+    } else {
+      this.#follow();
+      requestAnimationFrame(() => { this.root.querySelector('textarea')?.focus(); this.#follow(); });
+    }
   }
 
   #run(command: Command): boolean {
@@ -380,8 +448,27 @@ export class RtVisual extends RtVisualComponent {
     return done;
   }
 
+  /** A command for the markdown: its name, or itself. */
+  #order(detail: string | TextCommand) {
+    this.#source?.dispatchEvent(new CustomEvent('rt-command', { detail }));
+  }
+
+  /** The buttons over the markdown: what the line is, and nothing pressed. */
+  #followText() {
+    const field = this.#source?.querySelector('textarea');
+    const at = field ? headingAt({ text: field.value, start: field.selectionStart, end: field.selectionEnd }) : 0;
+    for (const el of this.refs.toolbar.querySelectorAll<HTMLElement>('[data-rt-command]')) {
+      if (el.dataset.rtCommand === 'style') (el as HTMLSelectElement).value = at ? String(at) : 'p';
+      if (el.hasAttribute('aria-pressed')) el.setAttribute('aria-pressed', 'false');
+      el.removeAttribute('aria-disabled');
+      el.removeAttribute('disabled');
+    }
+    this.#dock();
+  }
+
   /** The buttons, as the formats are where the cursor is. */
   #follow() {
+    if (this.#mode === 'markdown') return this.#followText();
     const { state } = this.#view;
     const on = formats(state);
     const style = styleAt(state);
@@ -389,7 +476,7 @@ export class RtVisual extends RtVisualComponent {
       const name = el.dataset.rtCommand!;
       if (name === 'style') (el as HTMLSelectElement).value = style;
       else if (Object.hasOwn(STEPS, name)) el.setAttribute('aria-disabled', String(!this.#step(name)));
-      else if (name !== 'divider' && name !== 'file') el.setAttribute('aria-pressed', String(on.has(name) || name === `h${style}`));
+      else if (name !== 'divider' && name !== 'file' && name !== 'insert') el.setAttribute('aria-pressed', String(on.has(name) || name === `h${style}`));
     }
     // what a cell cannot be or have in it
     for (const name of ['style', 'bulletList', 'orderedList', 'taskList', 'quote', 'codeBlock', 'heading']) {
@@ -404,8 +491,13 @@ export class RtVisual extends RtVisualComponent {
   #press(name: string) {
     const s = this.#schema;
     const wanted = /^h([1-6])$/.exec(name)?.[1] ?? (name === 'heading' ? '2' : undefined);
-    const level = wanted && String(levelOf(s, Number(wanted)));
-    if (level) this.#run(setStyle(s, styleAt(this.#view.state) === level ? 'p' : level));
+    if (name === 'insert') { this.#openInsert(); return; }
+    if (this.#source) {
+      if (name === 'table') this.#newTable();
+      else this.#order(wanted ? `h${levelOf(s, Number(wanted))}` : name);
+      return;
+    }
+    if (wanted) this.#heading(Number(wanted));
     else if (name === 'bold' || name === 'italic' || name === 'strikethrough' || name === 'code') this.#run(mark(s, name));
     else if (name === 'bulletList' || name === 'orderedList' || name === 'taskList') this.#run(toggleList(s, name));
     else if (name === 'quote') this.#run(toggleQuote(s));
@@ -415,6 +507,12 @@ export class RtVisual extends RtVisualComponent {
     else if (Object.hasOwn(STEPS, name)) this.#run(this.#command(name));
     else if (name === 'link') this.#openLink();
     else if (name === 'file') this.#choose();
+  }
+
+  /** A heading, the nearest the text may have, or plain text again. */
+  #heading(n: number): boolean {
+    const level = String(levelOf(this.#schema, n));
+    return this.#run(setStyle(this.#schema, styleAt(this.#view.state) === level ? 'p' : level));
   }
 
   /** What a button does that is no format: it can be done, or not. */
@@ -529,12 +627,14 @@ export class RtVisual extends RtVisualComponent {
   /** The buttons for where the writer is; for a finger, above the keyboard while one writes: the link's fields, when they are asked for. */
   #dock() {
     const { toolbar, panel, cells, host } = this.refs;
-    const finger = this.#fingers;
-    const { state } = this.#view, list = !!listAt(state.selection.$from), table = !!cellAt(state);
+    const text = this.#mode === 'markdown';
+    // over the markdown the buttons stay where they are
+    const finger = this.#fingers && !text;
+    const { state } = this.#view, list = text || !!listAt(state.selection.$from), table = !text && !!cellAt(state);
     let changed = cells.hidden !== !(table && this.#small);
     cells.hidden = !(table && this.#small);
     for (const el of toolbar.querySelectorAll<HTMLElement>('[data-rt-touch]')) {
-      const hide = !finger || (el.dataset.rtTouch === 'list' ? !list : el.dataset.rtTouch === 'text' && (list || table));
+      const hide = !this.#fingers || (el.dataset.rtTouch === 'list' ? !list : el.dataset.rtTouch === 'text' && (list || table));
       if (el.hidden !== hide) { el.hidden = hide; changed = true; }
     }
     for (const el of [toolbar, panel]) if (el.popover !== (finger ? 'manual' : null)) el.popover = finger ? 'manual' : null;
@@ -551,7 +651,7 @@ export class RtVisual extends RtVisualComponent {
       this.#tell(this.#height(on));
       if (!on) host.style.removeProperty('--rt-room');
     };
-    if (this.props.disabled || this.#mode === 'markdown') show(false);
+    if (this.props.disabled) show(false);
     else if (this.root.contains(document.activeElement)) show(true);
     // a moment later: what a finger is on must not move away under it
     else this.#left = setTimeout(() => show(this.root.contains(document.activeElement)), 200);
@@ -593,13 +693,14 @@ export class RtVisual extends RtVisualComponent {
     } else if (rtGrow) this.#run(grow(this.#view.posAtDOM(el.parentElement!.querySelector('tbody')!, 0) - 1, rtGrow as 'column' | 'row'));
     else if (rtCell) this.#run(nextCell(+rtCell as 1 | -1));
     else if (rtMenu) this.#openMenu(rtMenu as 'column' | 'row', el);
+    else if (rtAction?.startsWith(ENTRY)) { if (!el.ariaDisabled) this.#enter(rtAction.slice(ENTRY.length)); }
     else if (rtAction && !el.ariaDisabled) {
       this.#closeMenu();
       this.#run(change(rtAction as TableAction));
     } else if (rtSize) {
       const [cols, rows] = rtSize.split(' ').map(Number);
       this.#closeMenu();
-      this.#run(insertTable(cols!, rows!));
+      this.#putTable(cols!, rows!);
     }
   }
 
@@ -607,15 +708,22 @@ export class RtVisual extends RtVisualComponent {
   #newTable() {
     if (this.props.disabled || !this.#schema.nodes.table) return;
     const { text } = this.props;
-    if (this.#small || !this.refs.pop.showPopover) { this.#run(insertTable(3, 3)); return; }
-    if (this.state.menu) { this.#closeMenu(); return; }
+    if (this.#small || !this.refs.pop.showPopover) { this.#putTable(3, 3); return; }
+    if (this.state.menu === 'size') { this.#closeMenu(); return; }
     this.state.squares = Array.from({ length: 30 }, (_, i) => {
       const column = i % 6 + 1, row = Math.floor(i / 6) + 1;
       return { key: `${column} ${row}`, column, row, name: text?.tableSizeOf?.(column, row) ?? `${column} ${column === 1 ? 'column' : 'columns'}, ${row} ${row === 1 ? 'row' : 'rows'}` };
     });
     [this.state.across, this.state.down] = [3, 3];
     this.state.items = [];
-    this.#showMenu('size', text?.table ?? 'Table', this.refs.toolbar.querySelector<HTMLElement>('[data-rt-command="table"]')!);
+    const button = this.refs.toolbar.querySelector<HTMLElement>('[data-rt-command="table"]');
+    // chosen in the menu: where that is
+    this.#showMenu('size', text?.table ?? 'Table', this.state.menu || !button ? undefined : button);
+  }
+
+  #putTable(cols: number, rows: number) {
+    if (this.#source) this.#order(tableText(cols, rows));
+    else this.#run(insertTable(cols, rows));
   }
 
   #openMenu(kind: 'column' | 'row', from: HTMLElement) {
@@ -640,37 +748,49 @@ export class RtVisual extends RtVisualComponent {
     this.#showMenu(kind, kind === 'column' ? text?.column ?? 'Column' : text?.row ?? 'Row', from);
   }
 
-  /** Opens the menu beside `from`, or at the bottom of a phone, with its first choice in focus. */
-  #showMenu(menu: string, name: string, from: HTMLElement) {
+  /** Opens the menu beside `from` (where it was, without one), or at the bottom of a phone, with its first choice in focus. */
+  #showMenu(menu: string, name: string, from?: HTMLElement) {
     const { pop } = this.refs;
+    if (from) this.#anchor = () => from.getBoundingClientRect();
     this.state.menuOf = name;
     this.state.menu = menu;
     this.state.sheet = this.#small && menu !== 'size';
-    if (menu === 'size') this.state.busy = '';
+    if (menu === 'size' || menu === 'insert') this.state.busy = '';
     requestAnimationFrame(() => {
       if (!this.state.menu) return;
       if (!pop.matches(':popover-open')) pop.showPopover();
-      pop.style.removeProperty('left');
-      pop.style.removeProperty('top');
-      if (!this.state.sheet) {
-        const a = from.getBoundingClientRect(), b = pop.getBoundingClientRect();
-        const below = a.bottom + 4 + b.height <= innerHeight || a.top < innerHeight - a.bottom;
-        pop.style.left = `${Math.max(8, Math.min(a.left, innerWidth - b.width - 8))}px`;
-        pop.style.top = `${Math.max(8, below ? Math.min(a.bottom + 4, innerHeight - b.height - 8) : a.top - 4 - b.height)}px`;
-      }
+      this.#stands();
       pop.querySelector<HTMLElement>('button[tabindex="0"], .item:not([aria-disabled])')?.focus();
     });
   }
 
+  #stands() {
+    const { pop } = this.refs;
+    pop.style.removeProperty('left');
+    pop.style.removeProperty('top');
+    if (this.state.sheet) return;
+    const a = this.#anchor(), b = pop.getBoundingClientRect();
+    const below = a.bottom + 4 + b.height <= innerHeight || a.top < innerHeight - a.bottom;
+    pop.style.left = `${Math.max(8, Math.min(a.left, innerWidth - b.width - 8))}px`;
+    pop.style.top = `${Math.max(8, below ? Math.min(a.bottom + 4, innerHeight - b.height - 8) : a.top - 4 - b.height)}px`;
+  }
+
   #closeMenu() {
     if (!this.state.menu) return;
+    if (this.#slash !== null) this.#endSlash();
     this.state.menu = '';
     this.state.items = [];
     this.state.busy = '';
     const { pop } = this.refs;
     const within = pop.contains(document.activeElement);
     if (pop.matches(':popover-open')) pop.hidePopover();
-    if (within) this.#view.focus();
+    if (within) this.#back();
+  }
+
+  /** To where one writes. */
+  #back() {
+    if (this.#source) this.#source.querySelector('textarea')?.focus();
+    else this.#view.focus();
   }
 
   #menuKey(e: KeyboardEvent) {
@@ -679,6 +799,7 @@ export class RtVisual extends RtVisualComponent {
     const now = all.indexOf(document.activeElement as HTMLElement), wide = size ? 6 : 1;
     const by = { ArrowDown: wide, ArrowUp: -wide, ArrowRight: size ? 1 : 0, ArrowLeft: size ? -1 : 0 }[e.key];
     if (e.key === 'Escape' || e.key === 'Tab') this.#closeMenu();
+    else if (!size && (e.key === 'Home' || e.key === 'End')) all.at(e.key === 'Home' ? 0 : -1)?.focus();
     else if (by === undefined) return;
     else if (size) {
       const next = now + by;
@@ -686,6 +807,115 @@ export class RtVisual extends RtVisualComponent {
     } else if (by) all[(now + by + all.length) % all.length]!.focus();
     e.preventDefault();
     e.stopPropagation();
+  }
+
+  // What is put in ------------------------------------------------------------------------------------------------
+
+  /** The menu's entries: the app's own, and what the text may have; after a `/` also what its line can be. */
+  #entries(all: boolean): RtMenuItem[] {
+    const { text, files, entries = [] } = this.props, s = this.#schema, { state } = this.#view;
+    const source = !!this.#source, cell = !source && !!cellAt(state);
+    const fits = (command: Command) => source || command(state);
+    const own: Array<[string, string, boolean, boolean]> = [
+      ['file', text?.file ?? 'File', !!files, true],
+      ['table', text?.table ?? 'Table', !!s.nodes.table, !cell && !state.selection.$from.parent.type.spec.code],
+      ['quote', text?.quote ?? 'Quote', !!s.nodes.quote, !cell && fits(toggleQuote(s))],
+      ['codeBlock', text?.codeBlock ?? 'Code', !!s.nodes.code_block, !cell && fits(setStyle(s, 'code'))],
+      ['divider', text?.divider ?? 'Divider', !!s.nodes.divider, !cell && fits(insertDivider(s))],
+      ...(all ? [
+        ...(this.props.levels ?? [1, 2, 3]).map((n): [string, string, boolean, boolean] => [`h${n}`, text?.headingOf?.(n) ?? `Heading ${n}`, !!s.nodes.heading, !cell]),
+        ['bulletList', text?.bulletList ?? 'Bulleted list', this.#may('bulletList'), !cell], ['orderedList', text?.orderedList ?? 'Numbered list', this.#may('orderedList'), !cell], ['taskList', text?.taskList ?? 'Task list', this.#may('taskList'), !cell],
+      ] satisfies Array<[string, string, boolean, boolean]> : []),
+    ];
+    const item = (id: string, name: string, on = true): RtMenuItem => ({ action: ENTRY + id, name, on: null, off: !on, gone: false });
+    const instead = new Map(entries.filter((e) => own.some(([id]) => id === e.id)).map((e) => [e.id, e.label]));
+    return [
+      ...entries.filter((e) => !instead.has(e.id)).map((e) => item(e.id, e.label)),
+      ...own.filter(([id, , there]) => there || instead.has(id)).map(([id, name, , on]) => item(id, instead.get(id) ?? name, on || instead.has(id))),
+    ];
+  }
+
+  #may(format: 'bulletList' | 'orderedList' | 'taskList'): boolean {
+    return !this.props.allow || this.props.allow.includes(format);
+  }
+
+  #openInsert() {
+    if (this.props.disabled) return;
+    if (this.state.menu) { this.#closeMenu(); return; }
+    const button = this.refs.toolbar.querySelector<HTMLElement>('[data-rt-command="insert"]');
+    this.state.items = this.#entries(false);
+    if (this.state.items.length) this.#showMenu('insert', this.props.text?.insert ?? 'Insert', button ?? this.refs.toolbar);
+  }
+
+  /** One of them was chosen. */
+  #enter(id: string) {
+    const from = this.#slash;
+    if (from !== null) {
+      this.#endSlash();
+      const { state } = this.#view;
+      this.#view.dispatch(state.tr.delete(from, state.selection.head));
+    }
+    // the table's size is asked for in the menu's place
+    if (id !== 'table' || this.#small) this.#closeMenu();
+    if (this.props.entries?.some((e) => e.id === id)) {
+      this.#closeMenu();
+      this.#back();
+      this.emit('entry', id);
+    } else if (id === 'table') this.#newTable();
+    else this.#press(id);
+  }
+
+  /** What is typed after a `/` chooses from the menu, which goes away when there is nothing like it. */
+  #complete(tr: Transaction) {
+    const { state } = this.#view, { selection } = state;
+    if (this.#slashed) {
+      this.#slashed = false;
+      this.#slash = selection.head - 1;
+      this.state.now = '';
+    } else if (this.#slash !== null) this.#slash = tr.mapping.map(this.#slash);
+    else return;
+    const from = this.#slash, at = state.doc.resolve(from);
+    const typed = selection.empty && selection.head > from && at.sameParent(selection.$head) ? at.parent.textBetween(at.parentOffset, selection.$head.parentOffset, null, '\n') : '';
+    const said = typed.slice(1).toLowerCase();
+    const items = typed.startsWith('/') && !/^\s|\n/.test(said) ? this.#entries(true).filter((i) => !i.off && i.name.toLowerCase().includes(said)) : [];
+    if (!items.length) {
+      if (this.state.menu === 'slash') this.#closeMenu(); else this.#endSlash();
+      return;
+    }
+    this.state.items = items;
+    if (!items.some((i) => i.action === this.state.now)) this.state.now = items[0]!.action;
+    this.state.busy = '';
+    this.state.menuOf = this.props.text?.insert ?? 'Insert';
+    this.state.menu = 'slash';
+    this.state.sheet = false;
+    this.#anchor = () => this.#view.coordsAtPos(Math.min(from, this.#view.state.doc.content.size));
+    requestAnimationFrame(() => {
+      if (this.state.menu !== 'slash') return;
+      const { pop } = this.refs;
+      if (!pop.matches(':popover-open')) pop.showPopover();
+      this.#stands();
+      this.#view.setProps({});
+    });
+  }
+
+  #endSlash() {
+    this.#slash = null;
+    this.state.now = '';
+    this.#view.setProps({});
+  }
+
+  #slashKey(e: KeyboardEvent): boolean {
+    if (this.#slash === null || this.state.menu !== 'slash' || e.isComposing) return false;
+    const { items } = this.state, now = items.findIndex((i) => i.action === this.state.now);
+    if (e.key === 'Escape') this.#closeMenu();
+    else if (e.key === 'Enter' || (e.key === 'Tab' && !e.shiftKey)) this.#enter(items[Math.max(0, now)]!.action.slice(ENTRY.length));
+    else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.altKey && !e.ctrlKey && !e.metaKey) {
+      this.state.now = items[(now + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]!.action;
+      this.#view.setProps({});
+      requestAnimationFrame(() => this.refs.pop.querySelector('.now')?.scrollIntoView({ block: 'nearest' }));
+    } else return false;
+    e.stopPropagation();
+    return true;
   }
 
   // Links and pictures ---------------------------------------------------------------------------------------------
@@ -832,7 +1062,7 @@ export class RtVisual extends RtVisualComponent {
   /** What stands for a file is known, or that it does not go in. */
   #stand({ id, markdown, block }: RtPlaced): boolean {
     const spot = spots(this.#view.state).find((s) => s.id === id);
-    const source = this.#mode === 'markdown' ? this.root.querySelector<HTMLElement>('.source [data-rt-editor]') : null;
+    const source = this.#source;
     if (spot && (markdown === null || source)) this.#view.dispatch(drop(this.#view.state.tr.setMeta('addToHistory', false), id));
     // the markdown is shown by now, or it was then: at the cursor there
     if (source) return !source.dispatchEvent(new CustomEvent<RtPlaced>('rt-place', { detail: { id, markdown, ...(block ? { block } : {}) }, cancelable: true }));
@@ -852,13 +1082,30 @@ export class RtVisual extends RtVisualComponent {
   #pasteAddress(text: string): boolean {
     const { selection } = this.#view.state;
     const target = /\s/.test(text.trim()) ? undefined : address(text, true);
-    if (!target || selection.empty || !selection.$from.sameParent(selection.$to)) return false;
+    if (selection.empty) return !this.#plain && !!this.#schema.marks.link && this.#run(pasteLink(text.trim(), !!this.props.complete));
+    if (!target || !selection.$from.sameParent(selection.$to)) return false;
     return this.#run(setLink(target, ''));
+  }
+
+  /** The text of a paste read as markdown, where it is that and the writer did not ask for it as it is. */
+  #pasteMarkdown(text: string, html: string): Slice | null {
+    if (this.#plain || !saysNothing(html) || !isMarkdown(text, this.#schema)) return null;
+    const nodes = fromMarkdown(this.#schema, text);
+    return nodes.length ? asSlice(nodes) : null;
   }
 }
 
 /** The buttons that do a step. In and out are the list's of the text's schema (#command). */
 const STEPS: Record<string, Command> = { undo, redo, moveUp: move(-1), moveDown: move(1), indent: () => false, outdent: () => false };
+
+/** The lines are headings of that level, and stay so. */
+const toHeading = (n: number): TextCommand => (s) => (headingAt(s) === n ? s : heading(n as 1)(s));
+
+/** what the action of an entry of the menu to put something in begins with */
+const ENTRY = 'insert:';
+let menus = 0;
+
+const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 
 /** The addresses the card opens; the app says of its own where they lead (`lead`). */
 const OPENS = /^(?:https?:|mailto:|tel:)|^(?:[/?]|\.\.?\/)(?![/\\])/i;

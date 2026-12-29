@@ -16,6 +16,12 @@ export interface RtLead {
   href?: string | null;
 }
 
+/** What an app adds to the menu that puts something in: what the event `entry` says when it is chosen, and its name there. */
+export interface RtEntry {
+  id: string;
+  label: string;
+}
+
 /** A place in the markdown: the letters before it. `from` is where a selection began, `to` where the cursor is. */
 export interface RtPlace { from: number; to: number }
 
@@ -59,8 +65,11 @@ export interface RtText {
   outdent: string;
   moveUp: string;
   moveDown: string;
-  /** the key in the tooltips: "Ctrl" */
+  /** the keys in the tooltips: "Ctrl", "Shift" */
   ctrl: string;
+  shift: string;
+  /** the button "+", and the name of its menu, which a typed `/` opens too: "Insert" */
+  insert: string;
   /** what a line is: the list's name, "Kind of text", and its choices: "Text", "Heading 2", "Code" */
   kind: string;
   paragraph: string;
