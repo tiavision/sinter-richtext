@@ -879,6 +879,9 @@ test('visual: a card at a link says where it leads, opens it, and leads to its f
   await p.waitForSelector(CARD);
   expect(await p.textContent(`${CARD} .says`)).toBe('Page: Potatoes');
   expect(await p.getAttribute(`${CARD} a`, 'href')).toBe('/split.html');
+  await p.click(`${CARD} [data-rt-card=edit]`);
+  expect(await p.textContent('#post .link .hint')).toBe('Page: Potatoes');
+  await p.click('#post [data-rt-link=cancel]');
   // elsewhere, there is none
   await p.click(`${TEXT} h1`);
   expect(await p.isVisible(CARD)).toBe(false);

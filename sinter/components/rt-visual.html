@@ -114,6 +114,8 @@
           <label data-sn-show="!to"><span data-sn-text="text?.address ?? 'Address'"></span>
             <input autocomplete="off" autocapitalize="off" spellcheck="false" data-sn-model="href" data-rt-link="address" data-sn-attr="{ placeholder: text?.addressExample ?? 'example.com or name@example.com', 'aria-invalid': wrong ? 'true' : null }">
           </label>
+          <!-- an address of the app's own, in words -->
+          <template data-sn-if="!to && lead?.(href)?.name"><small class="hint" data-sn-text="lead?.(href)?.name"></small></template>
           <template data-sn-if="wrong"><small role="alert" data-sn-text="text?.noAddress ?? 'This is no address. Try one such as example.com, name@example.com or a phone number.'"></small></template>
           <template data-sn-if="named">
             <label><span data-sn-text="text?.linkText ?? 'Text'"></span>
@@ -244,10 +246,10 @@
   .rv > [role='status'] { position: sticky; bottom: var(--rt-dock, 0px); }
   .rv > [role='status'] small { display: block; padding: 4px 12px; border-radius: 6px; background: var(--rt-surface, Canvas); }
   /* temper-ignore: a card in the top layer, placed by the script */
-  .card { position: fixed; inset: auto; margin: 0; box-sizing: border-box; max-width: min(30em, 100vw - 16px); padding: 4px 6px; color: inherit; font-size: 0.9em; background: var(--rt-surface, Canvas); border: 1px solid var(--rt-line); border-radius: 8px; box-shadow: 0 4px 16px rgb(0 0 0 / 0.16); }
+  .card { position: fixed; inset: auto; margin: 0; box-sizing: border-box; width: max-content; max-width: min(30em, 100vw - 16px); padding: 4px 6px; color: inherit; font-size: 0.9em; background: var(--rt-surface, Canvas); border: 1px solid var(--rt-line); border-radius: 8px; box-shadow: 0 4px 16px rgb(0 0 0 / 0.16); }
   .card:popover-open { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
   .card a { box-sizing: border-box; display: inline-grid; place-items: center; text-decoration: none; }
-  .says { flex: 1 1 8em; padding-inline: 6px; overflow-wrap: anywhere; max-height: 4.5em; overflow-y: auto; }
+  .says { flex: 1 1 auto; padding-inline: 6px; overflow-wrap: anywhere; max-height: 4.5em; overflow-y: auto; }
   .none { opacity: 0.7; }
   .empty { opacity: 0.6; margin: 0; }
   /* stands for the text in the form's own check, and takes the focus when that finds it empty */
@@ -284,7 +286,9 @@
   .ProseMirror pre[data-rt-markdown]::before { content: var(--rt-markdown, 'Markdown'); display: block; font-family: system-ui, sans-serif; font-size: 0.8em; opacity: 0.7; user-select: none; }
   .ProseMirror blockquote { border-inline-start: 3px solid var(--rt-line); padding-inline-start: 0.9em; }
   .ProseMirror hr { border: 0; border-top: 1px solid var(--rt-line); padding-block: 0.3em; }
-  .ProseMirror img { max-width: 100%; max-height: 20em; height: auto; min-width: 1em; min-height: 1em; }
+  .ProseMirror img { max-width: 100%; max-height: 20em; height: auto; }
+  /* one that does not load can be tapped too */
+  .ProseMirror img:not(.ProseMirror-separator) { min-width: 1em; min-height: 1em; }
   .ProseMirror :is(img, hr, code).ProseMirror-selectednode { outline: 2px solid Highlight; outline-offset: 2px; }
   /* a file on its way */
   .rt-wait { display: inline-block; border: 1px dashed var(--rt-line); border-radius: 4px; padding: 0 0.5em; margin-inline: 2px; background: var(--rt-soft); animation: rt-wait 1.4s ease-in-out infinite alternate; }
@@ -372,7 +376,7 @@
     .link input, .link select { min-height: 44px; font-size: 16px; }
     .card { inset: auto 0 calc(var(--rt-keyboard, 0px) + var(--rt-tools, 0px)) 0; width: auto; max-width: none; border-width: 1px 0 0; border-radius: 0; box-shadow: none; }
     .card :is(button, a) { min-width: 44px; min-height: 44px; }
-    .says { max-height: 3em; }
+    .says { flex-basis: 8em; max-height: 3em; }
     .link:popover-open { padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
     .ProseMirror { max-height: none; }
     .ProseMirror li.task { padding-block: 0.3em; }
