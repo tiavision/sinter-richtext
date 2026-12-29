@@ -51,6 +51,11 @@
             <button type="button" data-rt-command="orderedList" class="mono" data-sn-attr="{ 'aria-label': text?.orderedList ?? 'Numbered list', title: text?.orderedList ?? 'Numbered list' }">1.</button>
             <button type="button" data-rt-command="taskList" data-sn-attr="{ 'aria-label': text?.taskList ?? 'Task list', title: text?.taskList ?? 'Task list' }">☐</button>
           </span>
+          <!-- a phone has no Tab key -->
+          <span class="group touch">
+            <button type="button" data-rt-command="outdent" data-sn-attr="{ 'aria-label': text?.outdent ?? 'Move out', title: text?.outdent ?? 'Move out' }">⇤</button>
+            <button type="button" data-rt-command="indent" data-sn-attr="{ 'aria-label': text?.indent ?? 'Move in', title: text?.indent ?? 'Move in' }">⇥</button>
+          </span>
         </slot>
       </div>
     </div>
@@ -84,7 +89,7 @@
   }
   .tabs, .tools, .group { display: flex; flex-wrap: wrap; gap: 2px; }
   .tools { gap: 2px 10px; }
-  .tools[hidden] { display: none; }
+  .tools[hidden], .touch { display: none; }
   button {
     font: inherit;
     font-size: 0.875em;
@@ -134,6 +139,14 @@
     .split .panes { grid-template-columns: 1fr 1fr; }
     .split textarea { max-height: 75vh; }
     .split .preview { contain: size; max-height: none; border-top: 0; border-left: 1px solid var(--rt-line); }
+  }
+  /* a finger: buttons it can hit, in a row that scrolls; and a phone zooms into a field with smaller letters */
+  @media (pointer: coarse) {
+    .tools { flex-wrap: nowrap; min-width: 0; overflow: auto hidden; scrollbar-width: none; }
+    .tools > *, .group { flex: none; flex-wrap: nowrap; }
+    .touch { display: flex; }
+    button { min-width: 44px; min-height: 44px; }
+    textarea { font-size: max(16px, 0.9em); }
   }
   /* others who write here: a line in their color, their name for a moment and when pointed at */
   .rt-cursor { position: relative; border-inline-start: 2px solid var(--rt-of); margin-inline: -1px; pointer-events: auto; user-select: none; }

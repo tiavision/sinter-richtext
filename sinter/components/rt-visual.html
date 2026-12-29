@@ -25,15 +25,34 @@
   - cursors: others who write in the text (RtCursor), shown at their places in the markdown, by name and color.
   - its event `cursor`: where the writer is in the markdown (RtPlace), to tell the others; null when they leave.
   - slot preview: <rt-editor>'s, for the markdown.
+  - on a touch screen the buttons are one row above the keyboard while one writes, and `--rt-dock` on the document is the
+    height of that row, for what an app has at the bottom of its page.
   - slot toolbar: replaces the buttons. An element with `data-rt-command` runs that command and gets `aria-pressed`;
-    a <select data-rt-command="style"> with the values p, 1 to 6 and code says what the line is.
+    a <select data-rt-command="style"> with the values p, 1 to 6 and code says what the line is. One with
+    `data-rt-touch` is there on a touch screen only: anywhere, or only in a list (`list`) or outside of one (`text`).
 -->
 <template data-sn-props="{ value: string; label: string; mode?: 'visual' | 'markdown'; fixed?: boolean; allow?: RtFormat[]; levels?: number[]; links?: RtLink[]; complete?: boolean; layout?: 'tabs' | 'split'; placeholder?: string; rows?: number; required?: boolean; disabled?: boolean; maxlength?: number; describedby?: string; invalid?: boolean; text?: Partial<RtText>; cursors?: RtCursor[] }" data-sn-emits="{ change: string; cursor: RtPlace | null; mode: 'visual' | 'markdown' }">
   <div class="rv" data-rt-editor data-sn-state="{ chosen: '', linking: false, inLink: false, to: '', href: '', wrong: false, over: 0, merged: false, menu: '', menuOf: '', items: [], busy: '', sheet: false, across: 0, down: 0, squares: [] }">
     <div class="field" data-sn-show="(chosen || mode) !== 'markdown'" data-sn-class="{ off: disabled }">
-      <div class="bar">
+      <div class="bar" data-sn-ref="bar" data-sn-class="{ alone: fixed }">
         <div class="tools" role="toolbar" data-sn-attr="{ 'aria-label': text?.formattingOf ? text.formattingOf(label) : label + ': formatting' }" data-sn-ref="toolbar">
+          <span class="group" data-sn-ref="cells" hidden>
+            <button type="button" data-rt-menu="row" aria-haspopup="menu" data-sn-text="text?.row ?? 'Row'"></button>
+            <button type="button" data-rt-menu="column" aria-haspopup="menu" data-sn-text="text?.column ?? 'Column'"></button>
+            <button type="button" data-rt-cell="-1" data-sn-attr="{ 'aria-label': text?.previousCell ?? 'Previous cell' }">‹</button>
+            <button type="button" data-rt-cell="1" data-sn-attr="{ 'aria-label': text?.nextCell ?? 'Next cell' }">›</button>
+          </span>
           <slot name="toolbar">
+            <span class="group">
+              <button type="button" data-rt-command="undo" data-sn-attr="{ 'aria-label': text?.undo ?? 'Undo', title: (text?.undo ?? 'Undo') + ' (' + (text?.ctrl ?? 'Ctrl') + '+Z)' }">↶</button>
+              <button type="button" data-rt-command="redo" data-sn-attr="{ 'aria-label': text?.redo ?? 'Redo', title: (text?.redo ?? 'Redo') + ' (' + (text?.ctrl ?? 'Ctrl') + '+Y)' }">↷</button>
+            </span>
+            <span class="group" data-rt-touch="list" hidden>
+              <button type="button" data-rt-command="outdent" data-sn-attr="{ 'aria-label': text?.outdent ?? 'Move out', title: text?.outdent ?? 'Move out' }">⇤</button>
+              <button type="button" data-rt-command="indent" data-sn-attr="{ 'aria-label': text?.indent ?? 'Move in', title: text?.indent ?? 'Move in' }">⇥</button>
+              <button type="button" data-rt-command="moveUp" data-sn-attr="{ 'aria-label': text?.moveUp ?? 'Move up', title: text?.moveUp ?? 'Move up' }">↑</button>
+              <button type="button" data-rt-command="moveDown" data-sn-attr="{ 'aria-label': text?.moveDown ?? 'Move down', title: text?.moveDown ?? 'Move down' }">↓</button>
+            </span>
             <select data-rt-command="style" data-sn-attr="{ 'aria-label': text?.kind ?? 'Kind of text' }">
               <option value="p" data-sn-text="text?.paragraph ?? 'Text'"></option>
               <template data-sn-for="n in !allow || allow.includes('heading') ? levels ?? [1, 2, 3, 4] : []" data-sn-key="n">
@@ -57,6 +76,10 @@
               <template data-sn-if="!allow || allow.includes('quote')"><button type="button" data-rt-command="quote" data-sn-attr="{ 'aria-label': text?.quote ?? 'Quote', title: text?.quote ?? 'Quote' }">“</button></template>
               <template data-sn-if="!allow || allow.includes('divider')"><button type="button" data-rt-command="divider" data-sn-attr="{ 'aria-label': text?.divider ?? 'Divider', title: text?.divider ?? 'Divider' }">―</button></template>
               <template data-sn-if="!allow || allow.includes('table')"><button type="button" data-rt-command="table" aria-haspopup="dialog" data-sn-attr="{ 'aria-label': text?.table ?? 'Table', title: text?.table ?? 'Table' }">▦</button></template>
+            </span>
+            <span class="group" data-rt-touch="text" hidden>
+              <button type="button" data-rt-command="moveUp" data-sn-attr="{ 'aria-label': text?.moveUp ?? 'Move up', title: text?.moveUp ?? 'Move up' }">↑</button>
+              <button type="button" data-rt-command="moveDown" data-sn-attr="{ 'aria-label': text?.moveDown ?? 'Move down', title: text?.moveDown ?? 'Move down' }">↓</button>
             </span>
           </slot>
         </div>
@@ -82,14 +105,6 @@
         </span>
       </div>
       <div class="text" data-sn-ref="host" data-sn-attr="{ 'data-placeholder': placeholder }"></div>
-      <!-- in a table on a phone, below everything; for the keyboard also elsewhere -->
-      <div class="cells" popover="manual" role="toolbar" data-sn-ref="cells" data-sn-attr="{ 'aria-label': text?.table ?? 'Table' }">
-        <button type="button" data-rt-menu="row" aria-haspopup="menu" data-sn-text="text?.row ?? 'Row'"></button>
-        <button type="button" data-rt-menu="column" aria-haspopup="menu" data-sn-text="text?.column ?? 'Column'"></button>
-        <span class="space"></span>
-        <button type="button" data-rt-cell="-1" data-sn-attr="{ 'aria-label': text?.previousCell ?? 'Previous cell' }">‹</button>
-        <button type="button" data-rt-cell="1" data-sn-attr="{ 'aria-label': text?.nextCell ?? 'Next cell' }">›</button>
-      </div>
       <div class="pop" popover="auto" data-sn-ref="pop" data-sn-class="{ sheet }" data-sn-attr="{ role: menu === 'size' ? 'dialog' : 'menu', 'aria-label': menuOf }">
         <template data-sn-if="menu === 'size'">
           <div class="sizes">
@@ -148,6 +163,8 @@
   }
   .tools, .group { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
   .tools { gap: 2px 10px; }
+  .tools [hidden] { display: none; }
+  .tools [aria-disabled='true'] { opacity: 0.4; cursor: default; }
   .bar button, .switch, .link button {
     font: inherit;
     font-size: 0.875em;
@@ -183,7 +200,7 @@
   .check { position: absolute; inset: auto 0 0 12px; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
 
   /* the text, which the script draws */
-  .text { position: relative; }
+  .text { position: relative; padding-bottom: var(--rt-room, 0px); }
   .ProseMirror { position: relative; min-height: 8em; max-height: 75vh; overflow-y: auto; padding: 10px 12px; outline: none; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; font-variant-ligatures: none; }
   .ProseMirror > * { margin: 0; }
   /* temper-ignore: the space between the blocks of a text, not a layout of the page's */
@@ -200,7 +217,8 @@
   .ProseMirror ul { list-style: disc; }
   .ProseMirror ol { list-style: decimal; }
   .ProseMirror li.task { list-style: none; position: relative; }
-  .ProseMirror li.task > .box { position: absolute; inset-inline-start: -1.6em; top: 0.3em; margin: 0; width: 1em; height: 1em; }
+  .ProseMirror li.task > .tick { position: absolute; inset-inline-start: -1.6em; top: 0.3em; display: grid; justify-items: end; }
+  .ProseMirror .box { margin: 0; width: 1em; height: 1em; }
   .ProseMirror .item > * { margin: 0; }
   /* temper-ignore: the same in a task */
   .ProseMirror .item > * + * { margin-top: 0.4em; }
@@ -242,11 +260,11 @@
   .rt-add[data-label]::after { content: ' ' attr(data-label); font-weight: 400; }
   .off :is(.rt-handle, .rt-add) { display: none !important; }
 
-  .pop, .cells { position: fixed; inset: auto; margin: 0; box-sizing: border-box; color: inherit; font-size: 0.9em; background: var(--rt-surface, Canvas); border: 1px solid var(--rt-line); border-radius: 8px; box-shadow: 0 8px 28px rgb(0 0 0 / 0.18); }
+  .pop { position: fixed; inset: auto; margin: 0; box-sizing: border-box; color: inherit; font-size: 0.9em; background: var(--rt-surface, Canvas); border: 1px solid var(--rt-line); border-radius: 8px; box-shadow: 0 8px 28px rgb(0 0 0 / 0.18); }
   .pop { padding: 6px; min-width: 12em; max-height: 80vh; overflow-y: auto; }
-  .pop .item, .cells button { display: block; font: inherit; color: inherit; background: none; border: 1px solid transparent; border-radius: 5px; padding: 6px 10px; cursor: pointer; text-align: start; }
+  .pop .item { display: block; font: inherit; color: inherit; background: none; border: 1px solid transparent; border-radius: 5px; padding: 6px 10px; cursor: pointer; text-align: start; }
   .pop .item { width: 100%; }
-  .pop .item:is(:hover, :focus-visible), .cells button:hover { background: var(--rt-soft); }
+  .pop .item:is(:hover, :focus-visible) { background: var(--rt-soft); }
   .pop .item[aria-checked='true']::before { content: '✓ '; }
   .pop .gone { color: light-dark(#b3261e, #ffb4ab); }
   .pop .item[aria-disabled] { opacity: 0.45; cursor: default; }
@@ -258,16 +276,43 @@
   .grid button { width: 24px; height: 24px; min-width: 0; min-height: 0; padding: 0; border: 1px solid var(--rt-line); border-radius: 3px; background: none; cursor: pointer; }
   .grid .on { background: color-mix(in srgb, var(--rt-accent, Highlight) 35%, transparent); border-color: var(--rt-accent, Highlight); }
   /* at the bottom of a phone, above its keyboard */
-  .pop.sheet, .cells { inset: auto 0 var(--rt-keyboard, 0px) 0; width: auto; max-width: none; border-radius: 12px 12px 0 0; padding-bottom: calc(6px + env(safe-area-inset-bottom, 0px)); }
+  .pop.sheet { inset: auto 0 var(--rt-keyboard, 0px) 0; width: auto; max-width: none; border-radius: 12px 12px 0 0; padding-bottom: calc(6px + env(safe-area-inset-bottom, 0px)); }
   .pop.sheet .item { min-height: 44px; }
-  .cells:popover-open { display: flex; align-items: center; gap: 6px; padding: 6px 10px calc(6px + env(safe-area-inset-bottom, 0px)); border-radius: 0; box-shadow: none; border-inline: 0; }
-  .cells button { min-height: 44px; min-width: 44px; padding-inline: 14px; border-color: var(--rt-line); text-align: center; }
-  .cells .space { flex: 1; }
   @media (pointer: coarse), (max-width: 40rem) {
     .rt-table { margin-inline-start: 0; grid-template-columns: minmax(0, 1fr); }
     .rt-scroll { padding: 1px; }
     .rt-table .rt-handle.rt-handle, .rt-add[data-rt-grow='column'] { display: none !important; }
     .rt-add[data-rt-grow='row'] { margin-inline-start: 1px; min-height: 40px; }
+  }
+
+  /* a finger: the buttons are above the keyboard while one writes, in a row that scrolls, and the text is as high as
+     it is long, as a box that scrolls in a page that scrolls is hard to move */
+  @media (pointer: coarse) {
+    .bar .tools:not(:popover-open), .link:not(:popover-open) { display: none; }
+    .bar.alone { display: contents; }
+    .tools:popover-open, .link:popover-open {
+      position: fixed;
+      inset: auto 0 var(--rt-keyboard, 0px) 0;
+      box-sizing: border-box;
+      width: auto;
+      max-width: none;
+      margin: 0;
+      border: 0;
+      border-top: 1px solid var(--rt-line);
+      border-radius: 0;
+      color: inherit;
+      background: var(--rt-surface, Canvas);
+    }
+    .tools:popover-open { flex-wrap: nowrap; padding: 2px 6px calc(2px + env(safe-area-inset-bottom, 0px)); overflow: auto hidden; overscroll-behavior: contain; scrollbar-width: none; }
+    .tools > *, .tools .group { flex: none; flex-wrap: nowrap; }
+    .bar button, .switch, .link button { min-width: 44px; min-height: 44px; }
+    .bar select { min-height: 44px; font-size: 16px; }
+    /* a phone zooms into a field with smaller letters */
+    .link input, .link select { min-height: 44px; font-size: 16px; }
+    .link:popover-open { padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
+    .ProseMirror { max-height: none; }
+    .ProseMirror li.task { padding-block: 0.3em; }
+    .ProseMirror li.task > .tick { inset-inline-start: -2.75em; top: 0; padding: 0.6em 0.6em 0.6em 0; width: 44px; height: 100%; max-height: 44px; box-sizing: border-box; }
   }
 
   /* others who write here: a line in their color, their name for a moment and when pointed at */

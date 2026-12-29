@@ -44,8 +44,8 @@ afterAll(async () => {
 });
 
 /** a tab on `path` that records every policy violation and console error */
-async function open(path: string): Promise<{ page: Page; check: () => Promise<void> }> {
-  const p = await browser.newPage();
+async function open(path: string, phone = false): Promise<{ page: Page; check: () => Promise<void> }> {
+  const p = await browser.newPage(phone ? { viewport: { width: 400, height: 460 }, hasTouch: true, isMobile: true } : {});
   p.setDefaultTimeout(8000);
   const errors: string[] = [];
   p.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
@@ -56,6 +56,8 @@ async function open(path: string): Promise<{ page: Page; check: () => Promise<vo
   });
   await p.goto(base + path);
   await p.waitForFunction(() => document.documentElement.hasAttribute('data-sn-ready') || !!document.querySelector('textarea, .ProseMirror'));
+  // (a long line of the page's own would make it wider than the phone)
+  if (phone) await p.$$eval('pre', (all) => all.forEach((e) => { (e as HTMLElement).style.whiteSpace = 'pre-wrap'; (e as HTMLElement).style.overflowWrap = 'anywhere'; }));
   return { page: p, check: async () => {
     expect(await p.evaluate(() => (window as unknown as { __v: string[] }).__v)).toEqual([]);
     expect(errors).toEqual([]);
@@ -621,7 +623,7 @@ test('text: every word of both editors is the one the page gives', async () => {
   const VISUAL = [...GLYPHS, ...BUTTONS, '―', 'Trennlinie', 'Text', 'Text: Formatierung', 'Art des Textes', 'Fließtext', 'Quelltextblock',
     'Überschrift 1', 'Überschrift 2', 'Überschrift 3', 'Überschrift 4', 'Als "Markdown"', 'Führt zu', 'Eine Adresse', 'Seite',
     'Adresse', 'beispiel.de oder name@beispiel.de', 'Verweis setzen', 'Abbrechen', 'Erledigt',
-    '▦', 'Tabelle', 'Zeile', 'Spalte', '‹', 'Vorige Zelle', '›', 'Nächste Zelle'];
+    '▦', '↶', '↷', '⇤', '⇥', '↑', '↓', 'Rückgängig', 'Rückgängig (Strg+Z)', 'Wiederholen', 'Wiederholen (Strg+Y)', 'Einrücken', 'Ausrücken', 'Hinauf', 'Hinunter', 'Tabelle', 'Zeile', 'Spalte', '‹', 'Vorige Zelle', '›', 'Nächste Zelle'];
   expect(await words('#visual')).toEqual(sorted(...VISUAL));
   expect(await p.$eval('#visual pre', (pre) => getComputedStyle(pre, '::before').content)).toBe('"Als \\"Markdown\\""');
 
@@ -642,8 +644,8 @@ test('text: every word of both editors is the one the page gives', async () => {
   // the markdown's editor has them too
   await p.click('#visual [data-rt-mode=markdown]');
   await p.waitForSelector('#visual textarea');
-  expect(await words('#visual .source')).toEqual(sorted(...GLYPHS, ...BUTTONS, 'H', 'Überschrift', 'Formatierung', 'Als Text zeigen', 'Text', 'Text: Vorschau', 'Nichts anzuzeigen.'));
-  expect(await words('#source')).toEqual(sorted(...GLYPHS, ...BUTTONS, 'H', 'Überschrift', 'Formatierung', 'Kommentar', 'Schreiben', 'Vorschau'));
+  expect(await words('#visual .source')).toEqual(sorted('⇤', '⇥', 'Einrücken', 'Ausrücken', ...GLYPHS, ...BUTTONS, 'H', 'Überschrift', 'Formatierung', 'Als Text zeigen', 'Text', 'Text: Vorschau', 'Nichts anzuzeigen.'));
+  expect(await words('#source')).toEqual(sorted('⇤', '⇥', 'Einrücken', 'Ausrücken', ...GLYPHS, ...BUTTONS, 'H', 'Überschrift', 'Formatierung', 'Kommentar', 'Schreiben', 'Vorschau'));
 
   // one word given: the others stay English
   expect(await p.getAttribute('#one [data-rt-command=bold]', 'title')).toBe('Strong (Ctrl+B)');
@@ -742,7 +744,7 @@ test('table: on a phone the menus are at the bottom', async () => {
   const { page: p, check } = await open('visual.html');
   await p.setViewportSize({ width: 380, height: 700 });
   await p.click(cell(2, 1));
-  await p.waitForSelector('#list .cells:popover-open');
+  await p.waitForSelector('#list [data-rt-menu=column]');
   await p.click('#list [data-rt-cell="1"]');
   await p.keyboard.type('!');
   expect(await markdown(p)).toContain('| Salad | Mia! | 2 |');
@@ -752,10 +754,86 @@ test('table: on a phone the menus are at the bottom', async () => {
   await p.click('#list [data-rt-action=deleteColumn]');
   expect(await markdown(p)).toContain('| Salad | 2 |');
   await p.click('#list p');
-  expect(await p.isVisible('#list .cells')).toBe(false);
+  expect(await p.isVisible('#list [data-rt-menu=column]')).toBe(false);
   await p.click('#list [data-rt-command=table]');
   expect(await p.$$eval('#list .rt-table:first-of-type td', (l) => l.length)).toBeGreaterThan(8);
   expect(await markdown(p)).toContain('|  |  |  |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |\n');
+  await check();
+});
+
+test('visual: a line and an item move up and down, and an undo takes it back', async () => {
+  const { page: p, check } = await open('visual.html');
+  await p.waitForSelector(`${TEXT} h1`);
+  await put(p, 'Lancashire');
+  await p.keyboard.press('Alt+ArrowUp');
+  expect(await draft(p)).toContain('* Lancashire\n* London\n');
+  await p.keyboard.type('!');
+  expect(await draft(p)).toContain('* Lancashire!\n* London\n');
+  await put(p, 'chips');
+  await p.keyboard.press('Alt+ArrowDown');
+  expect(await draft(p)).toMatch(/^A \*short\*[^]*__chips__\.\n\n# Fish & chips\n/);
+  await p.click('#post [data-rt-command=undo]');
+  expect(await draft(p)).toMatch(/^# Fish & chips\n/);
+  expect(await p.getAttribute('#post [data-rt-command=redo]', 'aria-disabled')).toBe('false');
+  await check();
+});
+
+/** where the cursor is on the screen */
+const caret = (p: Page) => p.evaluate(() => {
+  const r = getSelection()!.getRangeAt(0), box = r.getClientRects()[0] ?? (r.startContainer as Element).getBoundingClientRect();
+  return { top: box.top, bottom: box.bottom };
+});
+const DOCK = '#post .tools:popover-open';
+
+test('phone: the buttons are above the keyboard while one writes, and never over the line one writes in', async () => {
+  const { page: p, check } = await open('visual.html', true);
+  await p.waitForSelector(`${TEXT} h1`);
+  expect(await p.isVisible('#post .tools')).toBe(false);
+  await p.tap(`${TEXT} li:last-child`);
+  await p.waitForSelector(DOCK);
+  const row = await p.$eval(DOCK, (e) => ({ bottom: innerHeight - e.getBoundingClientRect().bottom, height: e.getBoundingClientRect().height, told: document.documentElement.style.getPropertyValue('--rt-dock') }));
+  expect(row.bottom).toBe(0);
+  expect(row.height).toBeLessThan(56);
+  expect(row.told).toBe(`${row.height}px`);
+  expect(await p.$$eval(`${DOCK} button`, (all) => all.filter((b) => b.checkVisibility()).every((b) => b.getBoundingClientRect().width >= 44 && b.getBoundingClientRect().height >= 44))).toBe(true);
+  await put(p, 'Lancashire');
+  await p.tap(`${DOCK} [data-rt-touch=list] [data-rt-command=indent]`);
+  expect(await draft(p)).toContain('* London\n  * Lancashire\n');
+  await p.tap(`${DOCK} [data-rt-command=outdent]`);
+  await p.tap(`${DOCK} [data-rt-command=moveUp]`);
+  expect(await draft(p)).toContain('* Lancashire\n* London\n');
+  for (let i = 0; i < 14; i++) { await p.keyboard.press('Enter'); await p.keyboard.type(`town ${i}`); }
+  const top = () => p.$eval(DOCK, (e) => e.getBoundingClientRect().top);
+  await expect.poll(async () => (await caret(p)).bottom <= await top()).toBe(true);
+  // a smaller window, as with a keyboard that comes
+  await p.setViewportSize({ width: 400, height: 300 });
+  await expect.poll(async () => { const c = await caret(p); return c.bottom <= await top() && c.top >= 0; }).toBe(true);
+  // the link's fields take the place of the buttons
+  await p.tap(`${DOCK} [data-rt-command=link]`);
+  await p.waitForSelector('#post .link:popover-open');
+  expect(await p.isVisible('#post .tools')).toBe(false);
+  await p.fill('#post [data-rt-link=address]', 'example.com');
+  await p.tap('#post [data-rt-link=set]');
+  expect(await draft(p)).toContain('example.com');
+  await p.waitForSelector(DOCK);
+  // in a table its buttons are the first ones
+  await put(p, 'Mossley');
+  await p.tap(`${DOCK} [data-rt-cell="1"]`);
+  await p.keyboard.type('!');
+  expect(await draft(p)).toContain('| Mossley | 1863! |');
+  await p.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await expect.poll(() => p.isVisible('#post .tools')).toBe(false);
+  expect(await p.evaluate(() => document.documentElement.style.getPropertyValue('--rt-dock'))).toBe('');
+  await check();
+});
+
+test('phone: a box is ticked with a finger beside it, and no keyboard comes', async () => {
+  const { page: p, check } = await open('visual.html', true);
+  await p.locator('#visual .box').scrollIntoViewIfNeeded();
+  const box = (await p.locator('#visual .box').boundingBox())!;
+  await p.touchscreen.tap(box.x - 8, box.y + box.height / 2);
+  expect(await p.isChecked('#visual .box')).toBe(true);
+  expect(await p.evaluate(() => document.activeElement === document.body)).toBe(true);
   await check();
 });
 

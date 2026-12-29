@@ -43,6 +43,13 @@ export interface RtText {
   orderedList: string;
   taskList: string;
   divider: string;
+  /** "Undo", "Redo"; in a list "Move in", "Move out"; an item or a line "Move up", "Move down" */
+  undo: string;
+  redo: string;
+  indent: string;
+  outdent: string;
+  moveUp: string;
+  moveDown: string;
   /** the key in the tooltips: "Ctrl" */
   ctrl: string;
   /** what a line is: the list's name, "Kind of text", and its choices: "Text", "Heading 2", "Code" */
@@ -98,7 +105,7 @@ export interface RtText {
   /** the buttons at the edges of a table: "Add a column", "Add a row" */
   addColumn: string;
   addRow: string;
-  /** the buttons below the text on a phone: "Previous cell", "Next cell" */
+  /** the buttons for a table on a phone: "Previous cell", "Next cell" */
   previousCell: string;
   nextCell: string;
   /** why a column, a row or the table cannot be moved or deleted now: "Alice is writing in this column" */

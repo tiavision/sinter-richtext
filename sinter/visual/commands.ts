@@ -7,7 +7,7 @@ import { AllSelection, NodeSelection, Selection, TextSelection, Plugin, type Com
 import { CellSelection } from 'prosemirror-tables';
 import { address } from './address.js';
 import { levelOf } from './schema.js';
-import { cellAt, topPlace } from './table.js';
+import { cellAt, change, topPlace } from './table.js';
 import { firstOf } from './write.js';
 
 /** The innermost list a position is in, and its item. */
@@ -191,6 +191,21 @@ export const plainAtStart: Command = (state, dispatch, view) => {
     return true;
   }
   return at.list.firstChild === at.item ? liftListItem(s.nodes.list_item!)(state, dispatch, view) : false;
+};
+
+/** The items, or the lines, selected (or the one the cursor is in) before the one above them, or after the one below; in a table its row. */
+export const move = (by: 1 | -1): Command => (state, dispatch) => {
+  if (cellAt(state)) return change(by < 0 ? 'rowUp' : 'rowDown')(state, dispatch);
+  const { $from, $to } = state.selection;
+  const range = $from.blockRange($to, (n) => n.type.name === 'bullet_list' || n.type.name === 'ordered_list') ?? $from.blockRange($to);
+  const other = range?.parent.maybeChild(by < 0 ? range.startIndex - 1 : range.endIndex);
+  if (!range || !other) return false;
+  // the other one goes to the other side, so that what is selected stays so
+  const tr = state.tr, size = other.nodeSize;
+  if (by < 0) tr.delete(range.start - size, range.start).insert(range.end - size, other);
+  else tr.delete(range.end, range.end + size).insert(range.start, other);
+  dispatch?.(tr.scrollIntoView());
+  return true;
 };
 
 /** The link the selection is in, all of it. */
