@@ -15,7 +15,7 @@ import type { RtInsert } from '../insert.js';
 import type { RtPlace } from '../sinter.types.js';
 import { mergeText } from '../text.js';
 import { address } from '../visual/address.js';
-import { formats, insertDivider, insertNodes, leaveCode, linkAt, listAt, mark, plainAtStart, replaceBlocks, rules, setLink, setStyle, styleAt, toggleList, toggleQuote, tidy, unlink } from '../visual/commands.js';
+import { afterCode, formats, insertDivider, insertNodes, leaveCode, linkAt, listAt, mark, plainAtStart, replaceBlocks, rules, setLink, setStyle, styleAt, toggleList, toggleQuote, tidy, unlink } from '../visual/commands.js';
 import { MarkdownText } from '../visual/document.js';
 import { others } from '../visual/others.js';
 import { stay } from '../visual/patch.js';
@@ -213,6 +213,7 @@ export class RtVisual extends RtVisualComponent {
           Enter: chainCommands(breakCell, replaceBlocks, leaveCode, ...(li ? [split] : [])),
           'Shift-Enter': chainCommands(breakCell, exitCode, newLine),
           Backspace: plainAtStart,
+          ArrowRight: afterCode,
           Tab: chainCommands(nextCell(1), ...(li ? [sinkListItem(li)] : [])), 'Shift-Tab': chainCommands(nextCell(-1), ...(li ? [liftListItem(li)] : [])),
         }),
         keymap(baseKeymap),
