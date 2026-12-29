@@ -321,6 +321,22 @@ test('visual: the buttons and keys, pressed as the text is where the cursor is',
   await check();
 });
 
+test('visual: the right arrow leaves code at the end of a line', async () => {
+  const { page: p, check } = await open('visual.html');
+  await p.waitForSelector(`${TEXT} h1`);
+  await p.click(TEXT);
+  await p.keyboard.press(`${MOD}+a`);
+  await p.keyboard.press('Delete');
+  await p.keyboard.type('run ');
+  await p.keyboard.press(`${MOD}+e`);
+  await p.keyboard.type('npm test');
+  await p.keyboard.press('ArrowRight');
+  expect(await p.getAttribute('#post [data-rt-command=code]', 'aria-pressed')).toBe('false');
+  await p.keyboard.type(' first');
+  expect(await draft(p)).toBe('run `npm test` first\n');
+  await check();
+});
+
 test('visual: typing makes lists, headings and links; Enter ends them', async () => {
   const { page: p, check } = await open('visual.html');
   await p.waitForSelector(`${TEXT} h1`);

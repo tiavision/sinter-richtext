@@ -1,9 +1,9 @@
 // What the buttons and keys of <rt-visual> do, as ProseMirror commands over the document of schema.ts.
 import { lift, setBlockType, toggleMark, wrapIn } from 'prosemirror-commands';
 import { InputRule, inputRules, textblockTypeInputRule, wrappingInputRule } from 'prosemirror-inputrules';
-import { Fragment, Slice, type Mark, type Node, type NodeType, type ResolvedPos, type Schema } from 'prosemirror-model';
+import { Fragment, Slice, type Mark, type MarkType, type Node, type NodeType, type ResolvedPos, type Schema } from 'prosemirror-model';
 import { liftListItem, wrapInList } from 'prosemirror-schema-list';
-import { NodeSelection, Selection, TextSelection, Plugin, type Command, type EditorState } from 'prosemirror-state';
+import { AllSelection, NodeSelection, Selection, TextSelection, Plugin, type Command, type EditorState } from 'prosemirror-state';
 import { CellSelection } from 'prosemirror-tables';
 import { address } from './address.js';
 import { levelOf } from './schema.js';
@@ -58,6 +58,38 @@ export function setStyle(s: Schema, value: string): Command {
   return type.name === 'heading' ? chain(oneLine, repeat(liftListItem(s.nodes.list_item ?? s.nodes.paragraph!)), set) : set;
 }
 
+/** Where the selection starts in the text: with everything selected (Ctrl+A), in the first line. */
+const startOf = ({ selection, doc }: EditorState): ResolvedPos => (selection instanceof AllSelection ? Selection.atStart(doc).$from : selection.$from);
+
+/** everything selected, as a selection of its lines */
+const lines: Command = (state, dispatch) => {
+  if (!(state.selection instanceof AllSelection)) return false;
+  dispatch?.(state.tr.setSelection(TextSelection.between(Selection.atStart(state.doc).$from, Selection.atEnd(state.doc).$to)));
+  return true;
+};
+
+/** Lines and lists selected together: one list of all of them, not lists in the items of another. */
+function gather(s: Schema, type: NodeType, task: boolean): Command {
+  return (state, dispatch) => {
+    const range = state.selection.$from.blockRange(state.selection.$to);
+    // the lines of one item and the list below them stay as they are
+    if (!range || range.parent.type === s.nodes.list_item) return false;
+    const blocks = range.parent.children.slice(range.startIndex, range.endIndex);
+    const isList = (n: Node) => n.type === s.nodes.bullet_list || n.type === s.nodes.ordered_list;
+    const isLine = (n: Node) => n.type === s.nodes.paragraph || n.type === s.nodes.heading;
+    if (!blocks.some(isList) || !blocks.some((n) => isLine(n) && n.content.size) || !blocks.every((n) => isList(n) || isLine(n))) return false;
+    const checked = task ? false : null;
+    const items = blocks.flatMap((n) => (isList(n)
+      ? n.children.map((i) => i.type.create({ ...i.attrs, checked: task ? i.attrs.checked ?? false : null }, i.content))
+      // an empty line between them is no item
+      : n.content.size ? [s.nodes.list_item!.create({ checked }, s.nodes.paragraph!.create(null, n.content))] : []));
+    const list = type.create({ tight: blocks.filter(isList).every((n) => n.attrs.tight as boolean) }, items);
+    const tr = state.tr.replaceWith(range.start, range.end, list);
+    dispatch?.(tr.setSelection(TextSelection.between(tr.doc.resolve(range.start + 1), tr.doc.resolve(range.start + list.nodeSize - 1))).scrollIntoView());
+    return true;
+  };
+}
+
 export function toggleList(s: Schema, kind: 'bulletList' | 'orderedList' | 'taskList'): Command {
   const type: NodeType | undefined = s.nodes[kind === 'orderedList' ? 'ordered_list' : 'bullet_list'];
   const task = kind === 'taskList';
@@ -74,15 +106,16 @@ export function toggleList(s: Schema, kind: 'bulletList' | 'orderedList' | 'task
     return true;
   };
   return (state, dispatch, view) => {
-    const at = listAt(state.selection.$from);
+    const at = listAt(startOf(state));
+    if (gather(s, type, task)(state, dispatch)) return true;
     if (!at) return chain(setBlockType(s.nodes.paragraph!), wrapInList(type), boxes)(state, dispatch, view);
-    if (at.list.type === type && (at.item.attrs.checked !== null) === task) return liftListItem(s.nodes.list_item!)(state, dispatch, view);
+    if (at.list.type === type && (at.item.attrs.checked !== null) === task) return chain(lines, liftListItem(s.nodes.list_item!))(state, dispatch, view);
     const convert: Command = (st, d) => {
       if (at.list.type === type) return false;
       d?.(st.tr.setNodeMarkup(at.pos, type, { tight: at.list.attrs.tight, origin: at.list.attrs.origin }));
       return true;
     };
-    return chain(convert, boxes)(state, dispatch, view);
+    return chain(lines, convert, boxes)(state, dispatch, view);
   };
 }
 
@@ -113,7 +146,16 @@ export function insertDivider(s: Schema): Command {
   };
 }
 
-export const mark = (s: Schema, name: string): Command => (s.marks[name] ? toggleMark(s.marks[name]) : () => false);
+/** On all of what is selected, unless all of it has it. */
+export const mark = (s: Schema, name: string): Command => (s.marks[name] ? toggleMark(s.marks[name], null, { removeWhenPresent: false }) : () => false);
+
+/** The right arrow at the end of a line that ends in code: what is typed next is none. */
+export const afterCode: Command = (state, dispatch) => {
+  const { $from, empty } = state.selection, code = state.schema.marks.code;
+  if (!empty || !code || $from.parentOffset !== $from.parent.content.size || !code.isInSet(state.storedMarks ?? $from.marks())) return false;
+  dispatch?.(state.tr.removeStoredMark(code));
+  return true;
+};
 
 /** Enter over a selection of whole blocks: an empty paragraph in their place (ProseMirror's own Enter throws there). */
 export const replaceBlocks: Command = (state, dispatch) => {
@@ -286,6 +328,16 @@ export const tidy = (): Plugin => new Plugin({
   },
 });
 
+/** Whether all of the text from `from` to `to` that can have `type` has it, spaces aside: as toggleMark sees it. */
+function allHave(doc: Node, from: number, to: number, type: MarkType): boolean {
+  let any = false, all = true;
+  doc.nodesBetween(from, to, (n, pos, parent) => {
+    if (!n.isInline || !parent!.type.allowsMarkType(type) || (n.isText && !n.text!.slice(Math.max(0, from - pos), to - pos).trim())) return;
+    if (type.isInSet(n.marks)) any = true; else all = false;
+  });
+  return any && all;
+}
+
 /** The state of the formats where the selection is: what the buttons show as pressed. */
 export function formats(state: EditorState): Set<string> {
   const { selection, storedMarks, schema, doc } = state;
@@ -294,10 +346,10 @@ export function formats(state: EditorState): Set<string> {
   for (const name of ['bold', 'italic', 'strikethrough', 'code']) {
     const type = schema.marks[name];
     const marks: readonly Mark[] = storedMarks ?? $from.marks();
-    if (type && (empty ? type.isInSet(marks) : doc.rangeHasMark(from, to, type))) on.add(name);
+    if (type && (empty ? type.isInSet(marks) : allHave(doc, from, to, type))) on.add(name);
   }
   if (linkAt(state)) on.add('link');
-  const at = listAt($from);
+  const at = listAt(startOf(state));
   if (at) on.add(at.list.type.name === 'ordered_list' ? 'orderedList' : at.item.attrs.checked === null ? 'bulletList' : 'taskList');
   for (let d = $from.depth; d > 0; d--) if ($from.node(d).type.name === 'quote') on.add('quote');
   if ($from.parent.type.name === 'code_block') on.add('codeBlock');

@@ -5,12 +5,14 @@ import { join } from 'node:path';
 import type { Node } from 'prosemirror-model';
 import { baseKeymap, chainCommands } from 'prosemirror-commands';
 import { liftListItem, sinkListItem, splitListItem } from 'prosemirror-schema-list';
-import { EditorState, TextSelection, type Command } from 'prosemirror-state';
+import { AllSelection, EditorState, TextSelection, type Command } from 'prosemirror-state';
+import { tableEditing } from 'prosemirror-tables';
 import { describe, expect, test } from 'vitest';
-import { insertDivider, insertNodes, leaveCode, mark, plainAtStart, replaceBlocks, setLink, setStyle, toggleList, toggleQuote, tidy, unlink } from '../sinter/visual/commands.js';
+import { formats, insertDivider, insertNodes, leaveCode, mark, plainAtStart, replaceBlocks, setLink, setStyle, toggleList, toggleQuote, tidy, unlink } from '../sinter/visual/commands.js';
 import { MarkdownText } from '../sinter/visual/document.js';
 import { readBlocks } from '../sinter/visual/read.js';
 import { schemaFor } from '../sinter/visual/schema.js';
+import { tables } from '../sinter/visual/table.js';
 import { canon, writeBlock } from '../sinter/visual/write.js';
 import { PKG } from './app.js';
 
@@ -203,6 +205,33 @@ describe('a new value from outside', () => {
   });
 });
 
+test.each([
+  ['a list of the kind', 'bulletList', '- a\n- b\n', 'a\n\nb\n'],
+  ['a list of another', 'taskList', '- a\n- b\n', '- [ ] a\n- [ ] b\n'],
+  ['lines before a list', 'bulletList', 'x\n\n- a\n- b\n', '- x\n- a\n- b\n'],
+  ['lines after a list', 'orderedList', '- a\n- b\n\nx\n', '1. a\n2. b\n3. x\n'],
+  ['a task that is done stays done', 'taskList', 'x\n\n- [x] a\n  - b\n', '- [ ] x\n- [x] a\n  - b\n'],
+] as const)('everything selected, a list button: %s', (_, name, before, after) => {
+  const t = new MarkdownText(s);
+  let state = EditorState.create({ doc: t.open(before) });
+  state = state.apply(state.tr.setSelection(new AllSelection(state.doc)));
+  expect(toggleList(s, name)(state, (tr) => { state = state.apply(tr); })).toBe(true);
+  expect(t.save(state.doc)).toBe(after);
+});
+
+test('bold on a selection that is partly bold makes all of it bold, and the button says so only then', () => {
+  const t = new MarkdownText(s);
+  let state = EditorState.create({ doc: t.open('a **b** c\n') });
+  state = state.apply(state.tr.setSelection(new AllSelection(state.doc)));
+  const press = () => mark(s, 'bold')(state, (tr) => { state = state.apply(tr); });
+  expect(formats(state).has('bold')).toBe(false);
+  press();
+  expect(t.save(state.doc)).toBe('**a b c**\n');
+  expect(formats(state).has('bold')).toBe(true);
+  press();
+  expect(t.save(state.doc)).toBe('a b c\n');
+});
+
 test('whatever is on the screen is written so that it reads back', () => {
   // small documents put together at random, the same ones every time
   let seed = 11;
@@ -261,7 +290,7 @@ test('whatever is done to a text, it is saved as it is on the screen', () => {
   let lost = 0;
   for (let run = 0; run < 150; run++) {
     const t = new MarkdownText(s);
-    let state = EditorState.create({ doc: t.open(PAGE), plugins: [tidy()] });
+    let state = EditorState.create({ doc: t.open(PAGE), plugins: [tidy(), tableEditing(), tables()] });
     const done: string[] = [];
     for (let i = 0; i < 12; i++) {
       const at = rnd(state.doc.content.size + 1), to = rnd(3) ? at : Math.min(state.doc.content.size, at + rnd(30));

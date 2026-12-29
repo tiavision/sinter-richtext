@@ -73,7 +73,7 @@ sinter's build puts it in the `vendor` chunk that every page loads. A chunk of i
 The commands are `bold`, `italic`, `strikethrough`, `code`, `link`, `bulletList`, `orderedList`, `taskList`, `quote`,
 `codeBlock`, `divider`, `table` and `style`. The keys are Ctrl/⌘ with B, I, E (code), K (link), Z and Shift+Z or Y; Enter and Tab work in lists as
 in `<rt-editor>`. Typing `# `, `- `, `1. `, `[ ] `, `> ` or three backticks at the start of a line makes what it says, and Backspace
-at the start of the line takes it back. An address pasted over selected words links them.
+at the start of the line takes it back. The right arrow at the end of a line leaves inline code. An address pasted over selected words links them.
 
 Its look follows the page's font and colors. `--rt-link`, set on the page or around the editor, is the color of links in the
 text (the browser's without it). The library's styles are in the layer `sinter-lib`: with a stylesheet that styles bare
