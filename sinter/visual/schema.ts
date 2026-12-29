@@ -23,8 +23,9 @@ const nodes: Record<string, NodeSpec> = {
   quote: { group: 'block', content: 'block+', defining: true, attrs: origin, parseDOM: [{ tag: 'blockquote' }], toDOM: () => ['blockquote', 0] },
   code_block: {
     group: 'block', content: 'text*', marks: '', code: true, defining: true, attrs: { info: { default: '' }, ...origin },
-    parseDOM: [{ tag: 'pre', preserveWhitespace: 'full' }],
-    toDOM: () => ['pre', ['code', { spellcheck: 'false' }, 0]],
+    // a page says the language in a class, as every highlighter does: `language-js`
+    parseDOM: [{ tag: 'pre', preserveWhitespace: 'full', getAttrs: (el) => ({ info: el.dataset.rtInfo ?? /(?:^|\s)lang(?:uage)?-([\w+#.-]+)/.exec(`${el.className} ${el.querySelector('code')?.className ?? ''}`)?.[1] ?? '' }) }],
+    toDOM: (n) => ['pre', n.attrs.info ? { 'data-rt-info': n.attrs.info as string } : {}, ['code', { spellcheck: 'false' }, 0]],
   },
   divider: { group: 'block', attrs: origin, parseDOM: [{ tag: 'hr' }], toDOM: () => ['hr'] },
   bullet_list: { group: 'block', content: 'list_item+', attrs: { tight: { default: true }, ...origin }, parseDOM: [{ tag: 'ul' }], toDOM: () => ['ul', 0] },

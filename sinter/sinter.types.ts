@@ -16,6 +16,19 @@ export interface RtLead {
   href?: string | null;
 }
 
+/** What an app adds to the menu that puts something in: what the event `entry` says when it is chosen, and its name there. */
+export interface RtEntry {
+  id: string;
+  label: string;
+}
+
+/** A language of code: what stands after the ``` of its block, other words for it (`js` for `javascript`), and its name. */
+export interface RtLanguage {
+  value: string;
+  label: string;
+  also?: string[];
+}
+
 /** A place in the markdown: the letters before it. `from` is where a selection began, `to` where the cursor is. */
 export interface RtPlace { from: number; to: number }
 
@@ -59,13 +72,20 @@ export interface RtText {
   outdent: string;
   moveUp: string;
   moveDown: string;
-  /** the key in the tooltips: "Ctrl" */
+  /** the keys in the tooltips: "Ctrl", "Shift" */
   ctrl: string;
+  shift: string;
+  /** the button "+", and the name of its menu, which a typed `/` opens too: "Insert" */
+  insert: string;
   /** what a line is: the list's name, "Kind of text", and its choices: "Text", "Heading 2", "Code" */
   kind: string;
   paragraph: string;
   headingOf: (level: number) => string;
   codeBlock: string;
+  /** the languages of a block of code (`languages`) */
+  language: string;
+  /** … none of them */
+  noLanguage: string;
   /** the button to the markdown, and the heading of a block shown as its markdown: "Markdown" */
   markdown: string;
   /** the button back: "Show as text" */

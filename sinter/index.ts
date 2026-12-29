@@ -6,4 +6,4 @@ export * from './commands.js';
 export * from './insert.js';
 export { placeFile, type RtPlaced } from './files.js';
 export { mergeText, movePosition, textChanges, type TextChange } from './text.js';
-export type { RtCursor, RtFile, RtFiles, RtFormat, RtLead, RtLink, RtPlace, RtText } from './sinter.types.js';
+export type { RtCursor, RtEntry, RtFile, RtFiles, RtFormat, RtLanguage, RtLead, RtLink, RtPlace, RtText } from './sinter.types.js';

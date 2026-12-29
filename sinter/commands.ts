@@ -163,6 +163,14 @@ export const insert = (markdown: string, block = false): Command => ({ text, sta
   return { text: before + md + after, start: start + md.length, end: start + md.length };
 };
 
+/** An empty table, its heading one of the `rows`; the cursor is in its first cell. */
+export const table = (cols: number, rows: number): Command => (s) => {
+  const row = (cell: string) => `|${` ${cell} |`.repeat(cols)}`;
+  const next = insert([row(''), row('---'), ...Array.from({ length: Math.max(0, rows - 1) }, () => row(''))].join('\n'), true)(s)!;
+  const at = next.text.indexOf('|', s.start) + 2;
+  return { ...next, start: at, end: at };
+};
+
 // ---------------------------------------------------------------------------------------------------
 // Line commands: each applies to the lines the selection touches
 
@@ -179,6 +187,25 @@ export const heading = (level: 1 | 2 | 3 | 4 | 5 | 6): Command => (s) => {
     const old = H.exec(s.text.slice(a, b))?.[0] ?? '';
     return { at: a, remove: old.length, insert: same ? '' : '#'.repeat(level) + ' ' };
   }));
+};
+
+/** Lines that are headings without their signs. */
+export const paragraph: Command = (s) => splice(s, lines(s).flatMap(([a, b]) => {
+  const sign = /^#{1,6}(?:[ \t]+|$)/.exec(s.text.slice(a, b));
+  return sign ? [{ at: a, remove: sign[0].length, insert: '' }] : [];
+}));
+
+/** The level of the heading the selection starts in, 0 in any other line. */
+export const headingAt = ({ text, start }: TextState): number => /^(#{1,6})(?:[ \t]|$)/.exec(text.slice(lineStart(text, start), lineEnd(text, start)))?.[1]!.length ?? 0;
+
+/** The lines selected before the line above them (`-1`), or after the one below (`1`). null where there is none. */
+export const moveLines = (by: 1 | -1): Command => ({ text, start, end }) => {
+  const from = lineStart(text, start), to = lineEnd(text, end > start && text[end - 1] === '\n' ? end - 1 : end);
+  if (by < 0 ? !from : to === text.length) return null;
+  const a = by < 0 ? lineStart(text, from - 1) : from, b = by < 0 ? to : lineEnd(text, to + 1);
+  const own = text.slice(from, to), other = by < 0 ? text.slice(a, from - 1) : text.slice(to + 1, b);
+  const shift = by * (other.length + 1);
+  return { text: text.slice(0, a) + (by < 0 ? `${own}\n${other}` : `${other}\n${own}`) + text.slice(b), start: start + shift, end: end + shift };
 };
 
 /** A quote: `> ` before each line; on lines that are all quoted, removes one level. */
@@ -369,6 +396,10 @@ export const commands = {
   h1: heading(1),
   h2: heading(2),
   h3: heading(3),
+  h4: heading(4),
+  h5: heading(5),
+  h6: heading(6),
+  paragraph,
   quote,
   bulletList,
   orderedList,
@@ -376,6 +407,9 @@ export const commands = {
   codeBlock,
   indent: indent(1),
   outdent: indent(-1),
+  moveUp: moveLines(-1),
+  moveDown: moveLines(1),
+  divider: insert('---', true),
 } satisfies Record<string, Command>;
 
 export type CommandName = keyof typeof commands;
