@@ -282,7 +282,7 @@
   /* a block of code, with its language over it */
   .ProseMirror .code { background: var(--rt-soft); border-radius: 4px; }
   .ProseMirror .code pre { background: none; margin: 0; }
-  .ProseMirror .code .language { display: block; margin-inline-start: auto; width: auto; max-width: 100%; min-height: 2em; padding: 0 4px; font: inherit; font-size: 0.8em; color: inherit; opacity: 0.75; background: none; border: 1px solid transparent; border-radius: 4px; cursor: pointer; }
+  .ProseMirror .code .language { display: block; margin-inline-start: auto; width: auto; field-sizing: content; max-width: 100%; min-height: 2em; padding-block: 0; font: inherit; font-size: 0.8em; color: inherit; opacity: 0.75; background-color: transparent; border-color: transparent; box-shadow: none; cursor: pointer; }
   .ProseMirror .code .language:is(:hover, :focus-visible) { opacity: 1; border-color: var(--rt-line); }
   .ProseMirror .code .language[hidden] { display: none; }
   .ProseMirror .code .language:not([hidden]) + pre { padding-top: 0; }

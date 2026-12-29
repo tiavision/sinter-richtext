@@ -584,6 +584,11 @@ test('visual: a block of code has a language, chosen at the block or typed after
   expect(await p.$$eval(`${LANG} option`, (l) => l.map((e) => e.textContent))).toEqual(['No language', 'JavaScript', 'Python']);
   await p.selectOption(LANG, 'python');
   expect((await draft(p))!.trim()).toBe('```python\nlet a\n```');
+  // markdown put into code would be code
+  await p.click('#post [data-rt-command=insert]');
+  await p.waitForFunction(() => document.activeElement?.closest('.pop'));
+  expect(await p.$$eval('#post .pop .item:not([aria-disabled])', (l) => l.map((e) => e.textContent))).not.toContain('Link to…');
+  await p.keyboard.press('Escape');
   // the cursor is where it was
   await p.keyboard.type(' = 1');
   expect((await draft(p))!.trim()).toBe('```python\nlet a = 1\n```');

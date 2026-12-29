@@ -837,11 +837,11 @@ export class RtVisual extends RtVisualComponent {
   /** The menu's entries: the app's own, and what the text may have; after a `/` also what its line can be. */
   #entries(all: boolean): RtMenuItem[] {
     const { text, files, entries = [] } = this.props, s = this.#schema, { state } = this.#view;
-    const source = !!this.#source, cell = !source && !!cellAt(state);
+    const source = !!this.#source, cell = !source && !!cellAt(state), code = !source && !!state.selection.$from.parent.type.spec.code;
     const fits = (command: Command) => source || command(state);
     const own: Array<[string, string, boolean, boolean]> = [
-      ['file', text?.file ?? 'File', !!files, true],
-      ['table', text?.table ?? 'Table', !!s.nodes.table, !cell && !state.selection.$from.parent.type.spec.code],
+      ['file', text?.file ?? 'File', !!files, !code],
+      ['table', text?.table ?? 'Table', !!s.nodes.table, !cell && !code],
       ['quote', text?.quote ?? 'Quote', !!s.nodes.quote, !cell && fits(toggleQuote(s))],
       ['codeBlock', text?.codeBlock ?? 'Code', !!s.nodes.code_block, !cell && fits(setStyle(s, 'code'))],
       ['divider', text?.divider ?? 'Divider', !!s.nodes.divider, !cell && fits(insertDivider(s))],
@@ -853,8 +853,9 @@ export class RtVisual extends RtVisualComponent {
     const item = (id: string, name: string, on = true): RtMenuItem => ({ action: ENTRY + id, name, on: null, off: !on, gone: false });
     const instead = new Map(entries.filter((e) => own.some(([id]) => id === e.id)).map((e) => [e.id, e.label]));
     return [
-      ...entries.filter((e) => !instead.has(e.id)).map((e) => item(e.id, e.label)),
-      ...own.filter(([id, , there]) => there || instead.has(id)).map(([id, name, , on]) => item(id, instead.get(id) ?? name, on || instead.has(id))),
+      // (markdown put into code would be code)
+      ...entries.filter((e) => !instead.has(e.id)).map((e) => item(e.id, e.label, !code)),
+      ...own.filter(([id, , there]) => there || instead.has(id)).map(([id, name, , on]) => item(id, instead.get(id) ?? name, instead.has(id) ? !code : on)),
     ];
   }
 

@@ -118,7 +118,7 @@ and puts it in at the cursor with [`insertMarkdown`](#inserting-from-outside):
            data-sn-on-entry="openDialog('pages')"></rt-visual>
 ```
 
-An entry with the id `file`, `table`, `quote`, `codeBlock` or `divider` stands in the place of the editor's own.
+In code there is nothing of the app's to put in, as markdown would be code there. An entry with the id `file`, `table`, `quote`, `codeBlock` or `divider` stands in the place of the editor's own.
 
 ### The language of code
 
