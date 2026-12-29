@@ -374,6 +374,8 @@ export const commands = {
   orderedList,
   taskList,
   codeBlock,
+  indent: indent(1),
+  outdent: indent(-1),
 } satisfies Record<string, Command>;
 
 export type CommandName = keyof typeof commands;

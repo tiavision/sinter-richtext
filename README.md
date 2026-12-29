@@ -68,10 +68,11 @@ sinter's build puts it in the `vendor` chunk that every page loads. A chunk of i
 | `placeholder`, `required`, `disabled`, `maxlength`, `describedby`, `invalid` | As `<rt-editor>`'s. `maxlength` counts the markdown; past it a message says by how much, and nothing is cut. |
 | `text` | The words, for another language ([below](#another-language)). |
 | slot `preview` | `<rt-editor>`'s, for the markdown. |
-| slot `toolbar` | Replaces the buttons. An element with `data-rt-command="…"` runs that command and gets `aria-pressed`. A `<select data-rt-command="style">` with the values `p`, `1` to `6` and `code` says what the line is, and changes it. |
+| slot `toolbar` | Replaces the buttons. An element with `data-rt-command="…"` runs that command and gets `aria-pressed`. A `<select data-rt-command="style">` with the values `p`, `1` to `6` and `code` says what the line is, and changes it. A button (or a group of them) with `data-rt-touch` is there on a touch screen only, with `data-rt-touch="list"` only in a list, with `"text"` only outside of lists and tables; write it `hidden`. |
 
 The commands are `bold`, `italic`, `strikethrough`, `code`, `link`, `bulletList`, `orderedList`, `taskList`, `quote`,
-`codeBlock`, `divider`, `table` and `style`. The keys are Ctrl/⌘ with B, I, E (code), K (link), Z and Shift+Z or Y; Enter and Tab work in lists as
+`codeBlock`, `divider`, `table`, `style`, and the steps `undo`, `redo`, `indent` and `outdent` (an item of a list), `moveUp` and
+`moveDown` (the items, the lines or the table's row one is in). A step that cannot be done now has `aria-disabled`. The keys are Ctrl/⌘ with B, I, E (code), K (link), Z and Shift+Z or Y, Alt with ↑ and ↓ (move); Enter and Tab work in lists as
 in `<rt-editor>`. Typing `# `, `- `, `1. `, `[ ] `, `> ` or three backticks at the start of a line makes what it says, and Backspace
 at the start of the line takes it back. The right arrow at the end of a line leaves inline code. An address pasted over selected words links them.
 
@@ -80,13 +81,31 @@ text (the browser's without it). The library's styles are in the layer `sinter-l
 elements in a layer of its own (temper), put that layer first (`@layer tm, sinter-lib;` before any other CSS).
 On a page with temper, the small gaps in both editors are its `--tm-space-xs` and `--tm-space-sm`.
 
+### On a phone
+
+With a finger (`pointer: coarse`) the toolbar is there while one writes: one row above the keyboard, which scrolls sideways. It
+begins with what is for the place one is in: the steps of a list, or a table's menus. The link's fields come in its place.
+The text is as high as it is long, without a box of its own to scroll.
+
+The line one writes in is kept clear of the toolbar and the keyboard, and on a computer of a toolbar the app made
+`position: sticky`. For bars of its own the app says so as for any page, with `scroll-padding` on the box that scrolls (or on
+`html`). `--rt-dock` on the document is the height of the row above the keyboard while it is there, for an app that has
+something else at the bottom of the screen: `padding-bottom: var(--rt-dock, 0px)`. The row is in the top layer, so it is
+over a dialog too.
+
+With `interactive-widget=resizes-content` in the viewport's `meta`, Chrome on Android makes the page smaller for its keyboard.
+Without it, and in Safari, the keyboard lies over the page, and the editor asks `visualViewport` where it begins.
+
+The row is a popover inside the editor: a `toggle` handler around the editor that sinter delegates (such as one on a
+`<dialog>`) sees its events too, so it looks at `$event.target`.
+
 ### Tables
 
 The button for a table asks for its size (on a phone it makes one of three by three), and the cells are typed into. Tab goes to
 the next cell, in a new row after the last, and Enter starts a new line in the cell, which is a `<br>` in the markdown. The
 handles over the columns and beside the rows open menus to add, move, align and delete them; the buttons at the edges add
-one more. Where there is little room, or a finger, the menus are opened from a bar at the bottom of the screen, which has
-buttons to the next cell and the one before, too. (`data-rt-command="table"` is the button in a toolbar of one's own.)
+one more. Where there is little room, or a finger, the menus are opened from the toolbar, which has buttons to the next cell and the
+one before, too. (`data-rt-command="table"` is the button in a toolbar of one's own.)
 
 - A table is what markdown says of one: its first row is the heading, each cell is one text with its formats, links and
   pictures, and a column is aligned as a whole. It stands on its own in the text, not in a list or a quote.
@@ -214,6 +233,7 @@ not field names.
 | `quote` | “ | | Toggles `> ` on the lines. |
 | `bulletList`, `orderedList`, `taskList` | •, 1., ☐ | | Toggles `- `, `1. ` (numbered per indentation), `- [ ] ` on the lines. A list of another kind is converted. |
 | `codeBlock` | | | Fences the lines, or unfences them. |
+| `indent`, `outdent` | on a touch screen | Tab, Shift+Tab | As the keys (below). |
 | | | Enter | In a list item, starts the next one: the next number, or an unchecked box for a task. In an empty item, ends the list. In a quote, continues it; on an empty quoted line, ends it. |
 | | | Tab, Shift+Tab | On list items: nests the item under the one before it, or moves it back out. Anywhere else Tab moves the focus as in any field. |
 | | | Paste | A URL pasted over selected text links that text. |
@@ -274,6 +294,7 @@ sinter/
     read.ts, write.ts    a block from markdown, and to markdown
     commands.ts          the buttons, keys and typing rules
     address.ts           the addresses a link takes
+    reveal.ts            the line one writes in, kept in sight
   index.ts               the entry: the commands and insertMarkdown
   sinter.types.ts        the components' types
 fixtures/                pages using the editors: tabs, split, a form with its own toolbar, the visual editor

@@ -8,7 +8,7 @@ import { liftListItem, sinkListItem, splitListItem } from 'prosemirror-schema-li
 import { AllSelection, EditorState, TextSelection, type Command } from 'prosemirror-state';
 import { tableEditing } from 'prosemirror-tables';
 import { describe, expect, test } from 'vitest';
-import { formats, insertDivider, insertNodes, leaveCode, mark, plainAtStart, replaceBlocks, setLink, setStyle, toggleList, toggleQuote, tidy, unlink } from '../sinter/visual/commands.js';
+import { formats, insertDivider, insertNodes, leaveCode, mark, move, plainAtStart, replaceBlocks, setLink, setStyle, toggleList, toggleQuote, tidy, unlink } from '../sinter/visual/commands.js';
 import { MarkdownText } from '../sinter/visual/document.js';
 import { readBlocks } from '../sinter/visual/read.js';
 import { schemaFor } from '../sinter/visual/schema.js';
@@ -271,7 +271,7 @@ test('whatever is done to a text, it is saved as it is on the screen', () => {
   const rnd = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
   const DO: Array<() => Command> = [
     () => setStyle(s, ['p', '1', '2', 'code'][rnd(4)]!), () => toggleList(s, (['bulletList', 'orderedList', 'taskList'] as const)[rnd(3)]!), () => toggleQuote(s), () => insertDivider(s),
-    () => mark(s, ['bold', 'italic', 'strikethrough', 'code'][rnd(4)]!), () => setLink('/x', 'x'), () => unlink, () => plainAtStart, () => leaveCode, () => liftListItem(s.nodes.list_item!), () => sinkListItem(s.nodes.list_item!),
+    () => mark(s, ['bold', 'italic', 'strikethrough', 'code'][rnd(4)]!), () => setLink('/x', 'x'), () => unlink, () => plainAtStart, () => leaveCode, () => move(1), () => move(-1), () => liftListItem(s.nodes.list_item!), () => sinkListItem(s.nodes.list_item!),
     () => splitListItem(s.nodes.list_item!), () => chainCommands(replaceBlocks, baseKeymap.Enter!), () => baseKeymap.Backspace!, () => baseKeymap.Delete!,
     () => (st, d) => { d?.(st.tr.insertText(['a', ' ', '- ', '*', 'b c', '1. ', '#'][rnd(7)]!)); return true; },
     () => insertNodes(readBlocks(s, ['[a](b)', '![a](b)', '- x\n- y', 'one\n\ntwo'][rnd(4)]!), !!rnd(2)),

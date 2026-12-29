@@ -2,11 +2,11 @@
 // markdown's <rt-editor>; the editor owns the text, and each edit is sent as markdown (../visual/document.ts).
 import { baseKeymap, chainCommands, exitCode } from 'prosemirror-commands';
 import { gapCursor } from 'prosemirror-gapcursor';
-import { history, redo, undo } from 'prosemirror-history';
+import { history, redo, redoDepth, undo, undoDepth } from 'prosemirror-history';
 import { keymap } from 'prosemirror-keymap';
 import { Fragment, Slice, type Node, type Schema } from 'prosemirror-model';
 import { liftListItem, sinkListItem, splitListItem } from 'prosemirror-schema-list';
-import { EditorState, TextSelection, type Command } from 'prosemirror-state';
+import { EditorState, NodeSelection, TextSelection, type Command } from 'prosemirror-state';
 import { handlePaste as pasteCells, tableEditing } from 'prosemirror-tables';
 import { EditorView, type NodeView } from 'prosemirror-view';
 import type { RtMenuItem } from '../menu.js';
@@ -15,7 +15,8 @@ import type { RtInsert } from '../insert.js';
 import type { RtPlace } from '../sinter.types.js';
 import { mergeText } from '../text.js';
 import { address } from '../visual/address.js';
-import { afterCode, formats, insertDivider, insertNodes, leaveCode, linkAt, listAt, mark, plainAtStart, replaceBlocks, rules, setLink, setStyle, styleAt, toggleList, toggleQuote, tidy, unlink } from '../visual/commands.js';
+import { afterCode, formats, insertDivider, insertNodes, leaveCode, linkAt, listAt, mark, move, plainAtStart, replaceBlocks, rules, setLink, setStyle, styleAt, toggleList, toggleQuote, tidy, unlink } from '../visual/commands.js';
+import { reveal } from '../visual/reveal.js';
 import { MarkdownText } from '../visual/document.js';
 import { others } from '../visual/others.js';
 import { stay } from '../visual/patch.js';
@@ -43,6 +44,12 @@ export class RtVisual extends RtVisualComponent {
   #pasting = false;
   /** where the writer is, as last said */
   #place = 'null';
+  /** a finger points here: the buttons are above the keyboard */
+  #finger = globalThis.matchMedia?.('(pointer: coarse)');
+  /** the timer that takes the buttons away once the writer has left */
+  #left: ReturnType<typeof setTimeout> | undefined;
+  /** the room the buttons take above the keyboard, as told to the page */
+  #docked = 0;
 
   get #mode(): 'visual' | 'markdown' {
     return ((this.state.chosen || this.props.mode) === 'markdown' ? 'markdown' : 'visual');
@@ -77,6 +84,7 @@ export class RtVisual extends RtVisualComponent {
         this.#follow();
         this.#say();
       },
+      handleScrollToSelection: () => { this.#reveal(); return true; },
       transformPastedHTML: pasted,
       transformPasted: (slice, view) => {
         if (!this.#schema.nodes.table) return slice;
@@ -108,13 +116,15 @@ export class RtVisual extends RtVisualComponent {
 
     this.root.addEventListener('mousedown', (e) => {
       // a button leaves the selection in the text
-      if ((e.target as Element).closest('button:is([data-rt-command], [data-rt-handle], [data-rt-grow], [data-rt-cell], [data-rt-menu], [data-rt-action])')) e.preventDefault();
+      const el = e.target as Element;
+      if (this.refs.toolbar.contains(el) && !el.closest('select, input')) e.preventDefault();
+      else if (el.closest('button:is([data-rt-command], [data-rt-handle], [data-rt-grow], [data-rt-cell], [data-rt-menu], [data-rt-action])')) e.preventDefault();
     }, { signal });
     this.root.addEventListener('click', (e) => {
       const el = (e.target as Element).closest<HTMLElement>('[data-rt-command], [data-rt-link], [data-rt-mode], [data-rt-handle], [data-rt-grow], [data-rt-cell], [data-rt-menu], [data-rt-action], [data-rt-size]');
       if (!el || !this.root.contains(el) || (el as HTMLButtonElement).disabled) return;
       if (el.dataset.rtMode) this.#show(el.dataset.rtMode as 'visual' | 'markdown');
-      else if (this.refs.toolbar.contains(el) && el.tagName !== 'SELECT') this.#press(el.dataset.rtCommand!);
+      else if (el.dataset.rtCommand && this.refs.toolbar.contains(el)) { if (el.tagName !== 'SELECT') this.#press(el.dataset.rtCommand); }
       else if (el.dataset.rtLink === 'set') this.#setLink();
       else if (el.dataset.rtLink === 'remove') { this.#run(unlink); this.#closeLink(); }
       else if (el.dataset.rtLink === 'cancel') this.#closeLink();
@@ -137,12 +147,18 @@ export class RtVisual extends RtVisualComponent {
       e.preventDefault();
     }, { signal });
     check.addEventListener('focus', () => this.#view.focus(), { signal });
-    host.addEventListener('focusin', () => { this.#say(); this.#cells(); }, { signal });
+    host.addEventListener('focusin', () => this.#say(), { signal });
+    this.root.addEventListener('focusin', () => this.#dock(), { signal });
+    this.#finger?.addEventListener('change', () => this.#dock(), { signal });
+    // the browser moves the cursor, and does not know what lies over the text
+    host.addEventListener('keydown', (e) => {
+      if (/^(?:Arrow|Page|Home|End)/.test(e.key)) requestAnimationFrame(() => this.#view.hasFocus() && this.#reveal());
+    }, { signal });
     // to a button of the bar is not away
     this.root.addEventListener('focusout', (e) => {
       if (this.root.contains(e.relatedTarget as globalThis.Node | null)) return;
       this.#say(true);
-      this.#cells(true);
+      this.#dock();
     }, { signal });
     host.addEventListener('compositionend', () => setTimeout(() => this.#late && this.#take()), { signal });
     this.root.addEventListener('rt-insert', (e) => {
@@ -179,6 +195,8 @@ export class RtVisual extends RtVisualComponent {
   disconnected() {
     this.#stop.abort();
     clearTimeout(this.#mend);
+    clearTimeout(this.#left);
+    this.#tell(0);
     this.#view.destroy();
   }
 
@@ -214,6 +232,7 @@ export class RtVisual extends RtVisualComponent {
           'Shift-Enter': chainCommands(breakCell, exitCode, newLine),
           Backspace: plainAtStart,
           ArrowRight: afterCode,
+          'Alt-ArrowUp': move(-1), 'Alt-ArrowDown': move(1),
           Tab: chainCommands(nextCell(1), ...(li ? [sinkListItem(li)] : [])), 'Shift-Tab': chainCommands(nextCell(-1), ...(li ? [liftListItem(li)] : [])),
         }),
         keymap(baseKeymap),
@@ -296,6 +315,7 @@ export class RtVisual extends RtVisualComponent {
   #show(mode: 'visual' | 'markdown') {
     this.state.chosen = mode;
     this.state.linking = false;
+    this.#dock();
     this.emit('mode', mode);
     if (mode === 'visual') {
       this.#take();
@@ -318,13 +338,14 @@ export class RtVisual extends RtVisualComponent {
     for (const el of this.refs.toolbar.querySelectorAll<HTMLElement>('[data-rt-command]')) {
       const name = el.dataset.rtCommand!;
       if (name === 'style') (el as HTMLSelectElement).value = style;
+      else if (Object.hasOwn(STEPS, name)) el.setAttribute('aria-disabled', String(!this.#step(name)));
       else if (name !== 'divider') el.setAttribute('aria-pressed', String(on.has(name) || name === `h${style}`));
     }
     // what a cell cannot be or have in it
     for (const name of ['style', 'bulletList', 'orderedList', 'taskList', 'quote', 'codeBlock', 'heading']) {
       this.refs.toolbar.querySelector(`[data-rt-command="${name}"]`)?.toggleAttribute('disabled', on.has('table'));
     }
-    this.#cells();
+    this.#dock();
     if (this.state.inLink !== on.has('link')) this.state.inLink = on.has('link');
     const { doc } = state;
     this.refs.host.toggleAttribute('data-empty', doc.childCount === 1 && doc.firstChild!.type.name === 'paragraph' && !doc.firstChild!.content.size);
@@ -341,8 +362,20 @@ export class RtVisual extends RtVisualComponent {
     else if (name === 'codeBlock') this.#run(setStyle(s, styleAt(this.#view.state) === 'code' ? 'p' : 'code'));
     else if (name === 'divider') this.#run(insertDivider(s));
     else if (name === 'table') this.#newTable();
-    else if (name === 'undo' || name === 'redo') this.#run(name === 'undo' ? undo : redo);
+    else if (Object.hasOwn(STEPS, name)) this.#run(this.#command(name));
     else if (name === 'link') this.#openLink();
+  }
+
+  /** What a button does that is no format: it can be done, or not. */
+  #command(name: string): Command {
+    const li = this.#schema.nodes.list_item;
+    return name === 'indent' || name === 'outdent' ? (li ? (name === 'indent' ? sinkListItem : liftListItem)(li) : () => false) : STEPS[name]!;
+  }
+
+  #step(name: string): boolean {
+    const { state } = this.#view;
+    // (a command asked whether it can would look at the whole history)
+    return name === 'undo' ? undoDepth(state) > 0 : name === 'redo' ? redoDepth(state) > 0 : this.#command(name)(state);
   }
 
   /** `markdown` in at the cursor, wherever the focus is. */
@@ -396,7 +429,7 @@ export class RtVisual extends RtVisualComponent {
   }
 
   #menus(signal: AbortSignal) {
-    const { pop, cells } = this.refs;
+    const { pop } = this.refs;
     pop.addEventListener('toggle', (e) => {
       if ((e as ToggleEvent).newState === 'closed') this.#closeMenu();
     }, { signal });
@@ -407,21 +440,72 @@ export class RtVisual extends RtVisualComponent {
     };
     pop.addEventListener('pointerover', size, { signal });
     pop.addEventListener('focusin', size, { signal });
-    // a phone's keyboard lies over the page
     const seen = globalThis.visualViewport;
+    let height = seen?.height ?? 0;
     const above = () => {
-      const under = `${Math.max(0, Math.round(innerHeight - seen!.height - seen!.offsetTop))}px`;
-      for (const el of [pop, cells]) el.style.setProperty('--rt-keyboard', under);
+      this.#keyboard();
+      // a keyboard came or went, not the browser's own bar, which goes as one scrolls
+      if (Math.abs(seen!.height - height) < 100) return;
+      height = seen!.height;
+      if (this.#view.hasFocus()) this.#reveal();
     };
     seen?.addEventListener('resize', above, { signal });
     seen?.addEventListener('scroll', above, { signal });
+    globalThis.addEventListener('resize', () => this.#keyboard(), { signal });
   }
 
-  /** The buttons for a finger, while the writer is in a table. */
-  #cells(away = false) {
-    const { cells } = this.refs;
-    const on = !away && this.#small && !this.props.disabled && this.#mode === 'visual' && !!cellAt(this.#view.state) && this.root.contains(document.activeElement);
-    if ('showPopover' in cells && cells.matches(':popover-open') !== on) cells.togglePopover(on);
+  /** A phone's keyboard may lie over the page: what is at its end stands on the keyboard. */
+  #keyboard() {
+    const seen = globalThis.visualViewport;
+    // (a page zoomed into has no more under it than before)
+    if (seen) this.root.style.setProperty('--rt-keyboard', `${Math.max(0, Math.round(innerHeight - seen.height * seen.scale - seen.offsetTop))}px`);
+  }
+
+  /** The buttons for where the writer is; for a finger, above the keyboard while one writes: the link's fields, when they are asked for. */
+  #dock() {
+    const { toolbar, panel, cells, host } = this.refs;
+    const finger = !!this.#finger?.matches && 'showPopover' in toolbar;
+    const { state } = this.#view, list = !!listAt(state.selection.$from), table = !!cellAt(state);
+    let changed = cells.hidden !== !(table && this.#small);
+    cells.hidden = !(table && this.#small);
+    for (const el of toolbar.querySelectorAll<HTMLElement>('[data-rt-touch]')) {
+      const hide = !finger || (el.dataset.rtTouch === 'list' ? !list : el.dataset.rtTouch === 'text' && (list || table));
+      if (el.hidden !== hide) { el.hidden = hide; changed = true; }
+    }
+    for (const el of [toolbar, panel]) if (el.popover !== (finger ? 'manual' : null)) el.popover = finger ? 'manual' : null;
+    clearTimeout(this.#left);
+    if (!finger) { this.#tell(0); return; }
+    // what is for this place is at the start of the row
+    if (changed) toolbar.scrollLeft = 0;
+    const show = (on: boolean) => {
+      if (on && !this.#docked) this.#keyboard();
+      const { linking } = this.state;
+      for (const [el, open] of [[toolbar, on && !linking], [panel, on && linking]] as const) if (el.matches(':popover-open') !== open) el.togglePopover(open);
+      this.#tell(on ? (linking ? panel : toolbar).offsetHeight : 0);
+      if (!on) host.style.removeProperty('--rt-room');
+    };
+    if (this.props.disabled || this.#mode === 'markdown') show(false);
+    else if (this.root.contains(document.activeElement)) show(true);
+    // a moment later: what a finger is on must not move away under it
+    else this.#left = setTimeout(() => show(this.root.contains(document.activeElement)), 200);
+  }
+
+  /** Tells the page how much of its end is under the buttons. */
+  #tell(height: number) {
+    if (height === this.#docked) return;
+    const { style } = document.documentElement;
+    if (height) style.setProperty('--rt-dock', `${height}px`);
+    // unless another editor's have come since
+    else if (style.getPropertyValue('--rt-dock') === `${this.#docked}px`) style.removeProperty('--rt-dock');
+    this.#docked = height;
+    if (height && this.#view.hasFocus()) requestAnimationFrame(() => !this.#stop.signal.aborted && this.#view.hasFocus() && this.#reveal());
+  }
+
+  /** Scrolls to where the writer is, clear of the bars. */
+  #reveal() {
+    const { selection } = this.#view.state;
+    const node = selection instanceof NodeSelection ? this.#view.nodeDOM(selection.from) : null;
+    reveal(this.#view.dom, () => (node instanceof Element ? node.getBoundingClientRect() : this.#view.coordsAtPos(selection.head, 1)), this.refs.bar, this.refs.host, this.#docked);
   }
 
   /** A button of a table was pressed: at its edge, over a column, beside a row, or in a menu. */
@@ -552,6 +636,7 @@ export class RtVisual extends RtVisualComponent {
     this.state.href = link && !known ? link.href.replace(/^(mailto|tel):/, '') : !link && address(selected, true) ? selected : '';
     this.state.wrong = false;
     this.state.linking = true;
+    this.#dock();
     requestAnimationFrame(() => this.refs.panel.querySelector<HTMLElement>(this.props.links?.length && !this.state.href ? 'select' : 'input')?.focus());
   }
 
@@ -559,6 +644,7 @@ export class RtVisual extends RtVisualComponent {
     this.state.linking = false;
     this.state.wrong = false;
     this.#view.focus();
+    this.#dock();
   }
 
   #setLink() {
@@ -584,6 +670,9 @@ export class RtVisual extends RtVisualComponent {
   }
 }
 
+/** The buttons that do a step. In and out are the list's of the text's schema (#command). */
+const STEPS: Record<string, Command> = { undo, redo, moveUp: move(-1), moveDown: move(1), indent: () => false, outdent: () => false };
+
 /** With every line's end as the document has it. */
 const lf = (text: string) => text.replace(/\r\n/g, '\n');
 
@@ -593,6 +682,8 @@ class Item implements NodeView {
   contentDOM: HTMLElement;
   #node: Node;
   #box: HTMLInputElement | null = null;
+  /** the box with a finger's room around it */
+  #tick: HTMLLabelElement | null = null;
 
   constructor(node: Node, view: EditorView, pos: () => number | undefined, done: string) {
     this.#node = node;
@@ -606,7 +697,11 @@ class Item implements NodeView {
     box.contentEditable = 'false';
     box.checked = node.attrs.checked as boolean;
     box.setAttribute('aria-label', done);
-    box.addEventListener('mousedown', (e) => e.preventDefault());
+    const tick = this.#tick = document.createElement('label');
+    tick.className = 'tick';
+    tick.contentEditable = 'false';
+    tick.append(box);
+    tick.addEventListener('mousedown', (e) => e.preventDefault());
     box.addEventListener('change', (e) => {
       e.stopPropagation();
       const at = pos();
@@ -615,7 +710,7 @@ class Item implements NodeView {
     });
     this.contentDOM = document.createElement('div');
     this.contentDOM.className = 'item';
-    this.dom.append(box, this.contentDOM);
+    this.dom.append(tick, this.contentDOM);
   }
   update(node: Node): boolean {
     if (node.type !== this.#node.type || (node.attrs.checked === null) !== (this.#node.attrs.checked === null)) return false;
@@ -624,7 +719,7 @@ class Item implements NodeView {
     return true;
   }
   stopEvent(e: Event): boolean {
-    return e.target === this.#box;
+    return !!this.#tick?.contains(e.target as globalThis.Node);
   }
   ignoreMutation(m: { target: globalThis.Node; type: string }): boolean {
     return m.type !== 'selection' && !this.contentDOM.contains(m.target);
