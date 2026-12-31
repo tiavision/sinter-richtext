@@ -138,6 +138,17 @@ describe('writing', () => {
     const n = s.node('paragraph', null, [s.text('Preis:', [s.mark('bold')]), s.text('5 €')]);
     expect(writeBlock(n, { style })).toBe('**Preis:**&#53; €');
   });
+  test('pictures: the size after what they show, in a table too', () => {
+    const t = new MarkdownText(s);
+    for (const [source, alt] of [['![A \\[b\\]|300](/c.png)', 'A [b]|300'], ['![|300x200](/c.png)', '|300x200'], ['![a](/c.png)', 'a'], ['| ![A|300](/c.png) |\n| --- |', null], ['| ![A\\|300](/c.png) |\n| --- |', 'A|300']] as const) {
+      const doc = t.open(source);
+      let found: string | null = null;
+      doc.descendants((n) => { if (n.type.name === 'image') found = n.attrs.alt as string; });
+      expect(found, source).toBe(alt);
+      if (alt === null) continue;
+      expect(typed(source, 0, '!').replace('.png)!', '.png)')).toBe(source);
+    }
+  });
   test('links: bare where the text is the address', () => {
     const link = (text: string, href: string) => writeBlock(s.node('paragraph', null, [s.text('See '), s.text(text, [s.mark('link', { href })])]), { style });
     expect(link('https://example.com/a_b', 'https://example.com/a_b')).toBe('See https://example.com/a_b');

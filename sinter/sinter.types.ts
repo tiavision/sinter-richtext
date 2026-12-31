@@ -29,6 +29,12 @@ export interface RtLanguage {
   also?: string[];
 }
 
+/** A size a picture can be shown in: its name, and how wide that is in pixels; without a width the picture's own. */
+export interface RtSize {
+  label: string;
+  width?: number | null;
+}
+
 /** A place in the markdown: the letters before it. `from` is where a selection began, `to` where the cursor is. */
 export interface RtPlace { from: number; to: number }
 
@@ -113,6 +119,8 @@ export interface RtText {
   noDescription: string;
   describe: string;
   replace: string;
+  /** the sizes there (`sizes`): "Size" */
+  size: string;
   /** the field for what a picture shows, what that is for, and its button: "Description", "What the picture shows, for whoever cannot see it", "Save" */
   description: string;
   descriptionHint: string;

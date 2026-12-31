@@ -1,6 +1,7 @@
 // The document <rt-visual> edits: ProseMirror's, which holds what markdown can say and write.ts can write back.
 // Which formats it knows is the app's choice (`allow`): what is left out is shown as its markdown (read.ts), and
 // a paste comes in without it.
+import { pictureOf, sized } from './picture.js';
 import { Schema, type MarkSpec, type NodeSpec, type TagParseRule } from 'prosemirror-model';
 
 /** What a text may be formatted with. */
@@ -65,9 +66,13 @@ const nodes: Record<string, NodeSpec> = {
     group: 'inline', inline: true, draggable: true, attrs: { src: {}, alt: { default: '' }, title: { default: null } },
     parseDOM: [{ tag: 'img[src]', getAttrs: (el) => {
       const src = el.getAttribute('src')!;
-      return /^(?:data|blob|file|javascript):/i.test(src) ? false : { src, alt: el.getAttribute('alt') ?? '', title: el.getAttribute('title') };
+      return /^(?:data|blob|file|javascript):/i.test(src) ? false : { src, alt: sized(el.getAttribute('alt') ?? '', /^\d+(?:x\d+)?$/.exec(el.dataset.rtWidth ?? '')?.[0] ?? null), title: el.getAttribute('title') };
     } }],
-    toDOM: (n) => ['img', { src: n.attrs.src as string, alt: n.attrs.alt as string, ...(n.attrs.title ? { title: n.attrs.title as string } : {}) }],
+    // (`data-rt-width`: copied, it keeps its size)
+    toDOM: (n) => {
+      const { says, size, width } = pictureOf(n.attrs.alt as string);
+      return ['img', { src: n.attrs.src as string, alt: says, ...(width ? { width, 'data-rt-width': size } : {}), ...(n.attrs.title ? { title: n.attrs.title as string } : {}) }];
+    },
   },
   // an HTML tag within a line, as it was written
   raw: { group: 'inline', inline: true, attrs: { value: {} }, parseDOM: [{ tag: 'code[data-rt-raw]', priority: 60, getAttrs: (el) => ({ value: el.textContent }) }], toDOM: (n) => ['code', { 'data-rt-raw': '' }, n.attrs.value as string], leafText: (n) => n.attrs.value as string },

@@ -5,6 +5,7 @@ import { Fragment, Slice, type Mark, type MarkType, type Node, type NodeType, ty
 import { liftListItem, sinkListItem, wrapInList } from 'prosemirror-schema-list';
 import { AllSelection, NodeSelection, Selection, TextSelection, Plugin, type Command, type EditorState } from 'prosemirror-state';
 import { CellSelection } from 'prosemirror-tables';
+import { pictureOf, sized } from './picture.js';
 import type { RtLanguage } from '../sinter.types.js';
 import { address } from './address.js';
 import { levelOf } from './schema.js';
@@ -297,12 +298,18 @@ export function setLink(href: string, name: string, text = ''): Command {
 /** The picture that is selected. */
 export const imageAt = ({ selection }: EditorState): Node | undefined => (selection instanceof NodeSelection && selection.node.type.name === 'image' ? selection.node : undefined);
 
-/** What the picture selected shows, in words. */
-export const describe = (alt: string): Command => (state, dispatch) => {
-  if (!imageAt(state)) return false;
-  dispatch?.(state.tr.setNodeAttribute(state.selection.from, 'alt', alt));
+const setAlt = (change: (now: ReturnType<typeof pictureOf>) => string): Command => (state, dispatch) => {
+  const image = imageAt(state);
+  if (!image) return false;
+  dispatch?.(state.tr.setNodeAttribute(state.selection.from, 'alt', change(pictureOf(image.attrs.alt as string))));
   return true;
 };
+
+/** What the picture selected shows, in words. */
+export const describe = (says: string): Command => setAlt((now) => sized(says, now.size));
+
+/** How wide the picture selected is shown, in pixels; `null` is its own size. */
+export const setWidth = (width: number | null): Command => setAlt((now) => sized(now.says, width));
 
 export const unlink: Command = (state, dispatch) => {
   const link = linkAt(state);

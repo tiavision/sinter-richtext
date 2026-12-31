@@ -31,6 +31,8 @@
     business (it is said that it cannot be put in here, unless the app took the paste or the drop).
   - languages: the languages a block of code can have (RtLanguage), chosen at the block; without them a block keeps what
     its markdown says, and nothing is shown.
+  - sizes: how wide a picture can be shown (RtSize), chosen at its card and written after its description, as Obsidian does
+    (`![A boat|300](boat.png)`). Without them nothing is offered, and a picture that has a size is shown in it.
   - entries / its event `entry`: what the app adds to the menu of the button "+" and of a typed `/` (RtEntry); the event
     says which one was chosen, and the app puts it in with `insertMarkdown`. One whose id is the editor's own (`file`,
     `table`, `quote`, `codeBlock`, `divider`) stands in its place.
@@ -41,8 +43,8 @@
     a <select data-rt-command="style"> with the values p, 1 to 6 and code says what the line is. One with
     `data-rt-touch` is there on a touch screen only: anywhere, or only in a list (`list`) or outside of one (`text`).
 -->
-<template data-sn-props="{ value: string; label: string; mode?: 'visual' | 'markdown'; fixed?: boolean; allow?: RtFormat[]; levels?: number[]; links?: RtLink[]; languages?: RtLanguage[]; complete?: boolean; layout?: 'tabs' | 'split'; placeholder?: string; rows?: number; required?: boolean; disabled?: boolean; maxlength?: number; describedby?: string; invalid?: boolean; text?: Partial<RtText>; cursors?: RtCursor[]; lead?: (href: string) => RtLead | null; files?: string; entries?: RtEntry[] }" data-sn-emits="{ entry: string; change: string; cursor: RtPlace | null; mode: 'visual' | 'markdown'; files: RtFiles }">
-  <div class="rv" data-rt-editor data-sn-state="{ chosen: '', form: '', named: false, words: '', card: '', says: '', opens: '', waits: '', refused: '', inLink: false, to: '', href: '', wrong: false, over: 0, merged: false, menu: '', menuOf: '', popId: 0, now: '', items: [], busy: '', sheet: false, across: 0, down: 0, squares: [] }">
+<template data-sn-props="{ value: string; label: string; mode?: 'visual' | 'markdown'; fixed?: boolean; allow?: RtFormat[]; levels?: number[]; links?: RtLink[]; languages?: RtLanguage[]; sizes?: RtSize[]; complete?: boolean; layout?: 'tabs' | 'split'; placeholder?: string; rows?: number; required?: boolean; disabled?: boolean; maxlength?: number; describedby?: string; invalid?: boolean; text?: Partial<RtText>; cursors?: RtCursor[]; lead?: (href: string) => RtLead | null; files?: string; entries?: RtEntry[] }" data-sn-emits="{ entry: string; change: string; cursor: RtPlace | null; mode: 'visual' | 'markdown'; files: RtFiles }">
+  <div class="rv" data-rt-editor data-sn-state="{ chosen: '', form: '', named: false, words: '', card: '', says: '', width: /** @type {number | null} */ (null), opens: '', waits: '', refused: '', inLink: false, to: '', href: '', wrong: false, over: 0, merged: false, menu: '', menuOf: '', popId: 0, now: '', items: [], busy: '', sheet: false, across: 0, down: 0, squares: [] }">
     <div class="field" data-sn-class="{ off: disabled, md: (chosen || mode) === 'markdown' }">
       <div class="bar" data-sn-ref="bar" data-sn-class="{ alone: fixed }">
         <div class="tools" role="toolbar" data-sn-attr="{ 'aria-label': text?.formattingOf ? text.formattingOf(label) : label + ': formatting' }" data-sn-ref="toolbar">
@@ -157,6 +159,13 @@
             <template data-sn-if="files"><button type="button" data-rt-card="replace" data-sn-text="text?.replace ?? 'Replace'"></button></template>
             <button type="button" data-rt-card="remove" data-sn-text="text?.remove ?? 'Remove'"></button>
           </span>
+          <template data-sn-if="sizes?.length">
+            <span class="group widths" role="group" data-sn-attr="{ 'aria-label': text?.size ?? 'Size' }">
+              <template data-sn-for="s in sizes" data-sn-key="s.label">
+                <button type="button" data-rt-card="size" data-sn-attr="{ 'data-rt-wide': s.width || '', 'aria-pressed': (s.width || null) === width ? 'true' : 'false' }" data-sn-text="s.label"></button>
+              </template>
+            </span>
+          </template>
         </template>
       </div>
       <div class="pop" popover="auto" data-sn-ref="pop" data-sn-class="{ sheet }" data-sn-attr="{ id: 'rt-menu-' + popId, role: menu === 'size' ? 'dialog' : menu === 'slash' ? 'listbox' : 'menu', 'aria-label': menuOf }">
@@ -245,6 +254,8 @@
   /* temper-ignore: a card in the top layer, placed by the script */
   .card { position: fixed; inset: auto; margin: 0; box-sizing: border-box; width: max-content; max-width: min(30em, 100vw - 16px); padding: 4px 6px; color: inherit; font-size: 0.9em; background: var(--rt-surface, Canvas); border: 1px solid var(--rt-line); border-radius: 8px; box-shadow: 0 4px 16px rgb(0 0 0 / 0.16); }
   .card:popover-open { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+  .widths { flex-basis: 100%; }
+  .card [aria-pressed=true] { background: var(--rt-soft); border-color: var(--rt-line); font-weight: 600; }
   .card a { box-sizing: border-box; display: inline-grid; place-items: center; text-decoration: none; }
   .says { flex: 1 1 auto; padding-inline: 6px; overflow-wrap: anywhere; max-height: 4.5em; overflow-y: auto; }
   .none { opacity: 0.7; }
@@ -291,6 +302,7 @@
   .ProseMirror blockquote { border-inline-start: 3px solid var(--rt-line); padding-inline-start: 0.9em; }
   .ProseMirror hr { border: 0; border-top: 1px solid var(--rt-line); padding-block: 0.3em; }
   .ProseMirror img { max-width: 100%; max-height: 20em; height: auto; }
+  .ProseMirror img[width] { max-height: none; }
   /* one that does not load can be tapped too */
   .ProseMirror img:not(.ProseMirror-separator) { min-width: 1em; min-height: 1em; }
   .ProseMirror :is(img, hr, code).ProseMirror-selectednode { outline: 2px solid Highlight; outline-offset: 2px; }

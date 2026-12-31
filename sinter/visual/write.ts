@@ -1,5 +1,6 @@
 // The editor's document back to markdown. What is written is read again and compared: a line of text is tried in
 // its plainest form first, then with more of it escaped, until it reads back as what is on the screen.
+import { pictureOf, sized } from './picture.js';
 import type { Mark, Node, Schema } from 'prosemirror-model';
 import { readBlocks, Unsupported } from './read.js';
 
@@ -283,7 +284,8 @@ function spell(n: Node, way: Way, without: readonly string[], cell: boolean): st
       const a = l.node.attrs;
       if (l.node.type.name === 'raw') out += a.value as string;
       else {
-        out += `![${escape(a.alt as string, { ...way, full: true }, '', '', true).replace(/\n/g, ' ')}](${destination(a.src as string)}${title(a.title as string | null)})`;
+        const { says, size } = pictureOf(a.alt as string);
+        out += `![${sized(escape(says, { ...way, full: true }, '', '', true).replace(/\n/g, ' '), size)}](${destination(a.src as string)}${title(a.title as string | null)})`;
       }
       plain = false;
     } else if (l.code) {
