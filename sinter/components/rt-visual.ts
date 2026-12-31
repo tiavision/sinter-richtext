@@ -295,6 +295,9 @@ export class RtVisual extends RtVisualComponent {
     else this.refs.host.style.removeProperty('--rt-markdown');
   }
 
+  /** what each block's list of languages was last drawn from */
+  #drawnLanguages = new WeakMap<HTMLSelectElement, string>();
+
   /** The languages of a block of code to choose from, with the one it has. */
   #languages(select: HTMLSelectElement, info: string) {
     const { languages: all = [], text, disabled } = this.props, own = languageOf(info, all);
@@ -302,10 +305,14 @@ export class RtVisual extends RtVisualComponent {
     select.hidden = !all.length;
     select.disabled = !!disabled;
     select.setAttribute('aria-label', text?.language ?? 'Language');
-    const options = [new Option(text?.noLanguage ?? 'No language', ''), ...all.map((l) => new Option(l.label, l.value))];
+    const options = [[text?.noLanguage ?? 'No language', ''], ...all.map((l) => [l.label, l.value])];
     // one the app does not know stays
-    if (info && !own) options.push(new Option(info, info));
-    select.replaceChildren(...options);
+    if (info && !own) options.push([info, info]);
+    // the page may draw again at any time, also between a pick's `input` and its `change`: what is picked stays then, and an open list too
+    const drawn = JSON.stringify([info, options]);
+    if (this.#drawnLanguages.get(select) === drawn) return;
+    this.#drawnLanguages.set(select, drawn);
+    select.replaceChildren(...options.map(([label, value]) => new Option(label, value)));
     select.value = own?.value ?? info;
   }
 

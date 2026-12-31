@@ -613,6 +613,33 @@ test('visual: a block of code has a language, chosen at the block or typed after
   await check();
 });
 
+test('visual: a language picked while the page draws again is the block\'s', async () => {
+  const { page: p, check } = await open('visual.html');
+  await p.waitForSelector(`${TEXT} h1`);
+  const LANG = `${TEXT} .language`;
+  await p.click(`${TEXT} p`);
+  await insert(p, '#post', 'codeBlock');
+  await p.waitForSelector(LANG);
+  // a person's pick is an `input`, then a `change`, and what the page has to do comes between them (selectOption leaves no room for it)
+  const pick = (value: string, between: string) => p.$eval(LANG, async (el, [value, between]) => {
+    const select = el as HTMLSelectElement, option = select.options[1];
+    select.value = value!;
+    select.dispatchEvent(new Event('input', { bubbles: true }));
+    document.querySelector<HTMLElement>(between!)!.click();
+    await new Promise((r) => setTimeout(r, 50));
+    // the list may be open: its options are the ones it had
+    const same = select.options[1] === option;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    return same;
+  }, [value, between]);
+  expect(await pick('python', '#mia')).toBe(true);
+  expect(await draft(p)).toContain('```python\n');
+  expect(await pick('javascript', '#other')).toBe(true);
+  expect(await draft(p)).toContain('```javascript\n');
+  expect(await p.$eval(LANG, (s) => (s as HTMLSelectElement).value)).toBe('javascript');
+  await check();
+});
+
 test('visual: the same buttons work on the markdown', async () => {
   const { page: p, check } = await open('visual.html');
   await p.waitForSelector(`${TEXT} h1`);
