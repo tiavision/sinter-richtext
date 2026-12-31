@@ -1243,13 +1243,28 @@ test('visual: a picture is described, replaced and removed from its card', async
   await p.keyboard.press('Enter');
   expect(await draft(p)).toContain('![A boat \\[red\\]](/boat.png)');
   await p.waitForSelector(CARD);
+  // its size stands after what it shows, and stays with it
+  const pressed = () => p.$$eval(`${CARD} [aria-pressed=true]`, (all) => all.map((b) => b.textContent));
+  expect(await pressed()).toEqual(['Original']);
+  await p.click(`${CARD} [data-rt-wide="200"]`);
+  expect(await draft(p)).toContain('![A boat \\[red\\]|200](/boat.png)');
+  await expect.poll(pressed).toEqual(['Small']);
+  expect(await p.textContent(`${CARD} .says`)).toBe('A boat [red]');
+  expect(await p.$eval(`${TEXT} img[src="/boat.png"]`, (i) => [i.getAttribute('width'), i.getAttribute('alt')])).toEqual(['200', 'A boat [red]']);
+  await p.click(`${CARD} [data-rt-card=describe]`);
+  await p.waitForFunction(() => document.activeElement?.getAttribute('data-rt-link') === 'description');
+  expect(await p.inputValue('#post [data-rt-link=description]')).toBe('A boat [red]');
+  await p.keyboard.press('Enter');
+  expect(await draft(p)).toContain('![A boat \\[red\\]|200](/boat.png)');
   const [chooser] = await Promise.all([p.waitForEvent('filechooser'), p.click(`${CARD} [data-rt-card=replace]`)]);
   expect(chooser.isMultiple()).toBe(false);
   await chooser.setFiles({ name: 'ship.png', mimeType: 'image/png', buffer: Buffer.from('x') });
   await p.waitForSelector(`${TEXT} img.rt-waiting`);
   await stand(p, '#post', (await ids(p))[0]!, '![ship](/ship.png)');
-  expect(await draft(p)).toContain('![A boat \\[red\\]](/ship.png)');
+  expect(await draft(p)).toContain('![A boat \\[red\\]|200](/ship.png)');
   await p.locator(`${TEXT} img[src="/ship.png"]`).click({ force: true });
+  await p.click(`${CARD} [data-rt-wide=""]`);
+  expect(await draft(p)).toContain('![A boat \\[red\\]](/ship.png)');
   await p.click(`${CARD} [data-rt-card=remove]`);
   expect(await draft(p)).not.toContain('ship.png');
   // and from the toolbar

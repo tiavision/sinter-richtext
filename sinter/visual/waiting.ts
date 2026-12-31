@@ -1,4 +1,5 @@
 // The files on their way to the server, each at the place it will stand in: a mark that is not in the markdown.
+import { pictureOf, sized } from './picture.js';
 import type { Node } from 'prosemirror-model';
 import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from 'prosemirror-state';
 import { Decoration, DecorationSet } from 'prosemirror-view';
@@ -59,7 +60,9 @@ export function fill(state: EditorState, spot: Spot, nodes: Node[], block: boole
   const old = picture(state.doc, spot), only = nodes.length === 1 && nodes[0]!.childCount === 1 ? nodes[0]!.firstChild! : null;
   if (old && only?.type.name === 'image') {
     const tr = state.tr.setNodeAttribute(spot.pos, 'src', only.attrs.src);
-    if (!old.attrs.alt) tr.setNodeAttribute(spot.pos, 'alt', only.attrs.alt);
+    // (its size stays, and what it shows unless that was never said)
+    const was = pictureOf(old.attrs.alt as string);
+    if (!was.says) tr.setNodeAttribute(spot.pos, 'alt', sized(pictureOf(only.attrs.alt as string).says, was.size));
     return drop(tr, spot.id);
   }
   const { selection } = state, there = state.apply(state.tr.setSelection(TextSelection.near(state.doc.resolve(spot.pos), 1)));

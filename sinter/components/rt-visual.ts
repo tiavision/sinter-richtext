@@ -20,10 +20,11 @@ import { roving } from '../roving.js';
 import type { RtLead, RtPlace } from '../sinter.types.js';
 import { mergeText } from '../text.js';
 import { address } from '../visual/address.js';
-import { afterCode, describe, endFence, formats, imageAt, insertDivider, insertNodes, languageOf, leaveCode, linkAt, linkText, linkBefore, listAt, mark, move, nameLanguage, pasteLink, plainAtStart, replaceBlocks, rules, setLink, setStyle, sink, styleAt, toggleList, toggleQuote, tidy, unlink } from '../visual/commands.js';
+import { afterCode, describe, endFence, formats, imageAt, insertDivider, insertNodes, languageOf, leaveCode, linkAt, linkText, linkBefore, listAt, mark, move, nameLanguage, pasteLink, plainAtStart, replaceBlocks, rules, setLink, setStyle, setWidth, sink, styleAt, toggleList, toggleQuote, tidy, unlink } from '../visual/commands.js';
 import { reveal } from '../visual/reveal.js';
 import { MarkdownText } from '../visual/document.js';
 import { others } from '../visual/others.js';
+import { pictureOf } from '../visual/picture.js';
 import { asSlice, fromMarkdown, isMarkdown, saysNothing } from '../visual/paste.js';
 import { stay } from '../visual/patch.js';
 import { readBlocks, Unsupported } from '../visual/read.js';
@@ -200,7 +201,7 @@ export class RtVisual extends RtVisualComponent {
       else if (el.dataset.rtLink === 'set') this.#set();
       else if (el.dataset.rtLink === 'remove') { this.#run(unlink); this.#closeForm(); }
       else if (el.dataset.rtLink === 'cancel') this.#closeForm();
-      else if (el.dataset.rtCard) this.#onCard(el.dataset.rtCard);
+      else if (el.dataset.rtCard) this.#onCard(el.dataset.rtCard, el.dataset.rtWide);
       else this.#inTable(el);
     }, { signal });
     this.#menus(signal);
@@ -1007,7 +1008,11 @@ export class RtVisual extends RtVisualComponent {
     if (!('showPopover' in card)) return;
     const image = imageAt(state), link = state.selection.empty ? linkAt(state) : undefined;
     const kind = !on || this.#quiet || this.state.form ? '' : image ? 'image' : link ? 'link' : '';
-    if (kind === 'image') this.state.says = image!.attrs.alt as string;
+    if (kind === 'image') {
+      const { says, width } = pictureOf(image!.attrs.alt as string);
+      this.state.says = says;
+      this.state.width = width;
+    }
     else if (kind) {
       const own = this.props.lead?.(link!.href), place = this.props.links?.find((l) => l.value === link!.href);
       const lead: RtLead = own ?? (place ? { name: place.label } : { href: link!.href });
@@ -1046,10 +1051,11 @@ export class RtVisual extends RtVisualComponent {
     this.#dock();
   }
 
-  #onCard(what: string) {
+  #onCard(what: string, width = '') {
     if (this.props.disabled) return;
     if (what === 'edit') this.#openLink();
     else if (what === 'remove') this.#run(imageAt(this.#view.state) ? (s, d) => (d?.(s.tr.deleteSelection().scrollIntoView()), true) : unlink);
+    else if (what === 'size') this.#run(setWidth(Number(width) || null));
     else if (what === 'describe') {
       this.state.words = this.state.says;
       this.#open('image', 'input');

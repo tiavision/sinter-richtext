@@ -64,6 +64,7 @@ sinter's build puts it in the `vendor` chunk that every page loads. A chunk of i
 | `levels` | The headings a writer can make, such as `[2, 3]`: the ones offered, and what `# ` and a paste become. A text that has others keeps them. Without it 1 to 4 are offered. |
 | `links` | Places a link can lead to (`{ value, label }[]`, the type `RtLink`), offered beside an address of one's own. |
 | `languages` | The languages a block of code can have (`{ value, label, also }[]`, the type `RtLanguage`; [below](#the-language-of-code)). |
+| `sizes` | How wide a picture can be shown (`{ label, width }[]`, the type `RtSize`; [below](#links-and-pictures)). |
 | `complete` | Links lead to complete addresses only (`https:`, `mailto:`, `tel:`; `example.com` becomes `https://example.com`) or to one of `links`. |
 | `lead` | What the card at a link says of its address ([below](#links-and-pictures)). |
 | `files` / `files` | The files the app takes, and the ones that came in ([below](#files)). |
@@ -137,6 +138,11 @@ editor does not color code; the preview and the page do. Without `languages` the
 With the cursor in a link, a card at it says where it leads, with buttons to open, edit and remove it. The fields for a link have
 its text beside its address. At a picture that is selected the card shows its description (the `alt`), and it can be
 described, replaced (with `files`) and removed. The card goes away while one types, and with Escape; Tab leads into it.
+
+With `sizes` the card also offers how wide the picture is shown, such as
+`[{ label: 'Small', width: 200 }, { label: 'Large', width: 600 }, { label: 'Original' }]`. The width stands after the description, as
+Obsidian writes it, in pixels: `![A boat|300](/boat.png)`. The editor shows a picture that has one in that width without `sizes`,
+too. In your pages, take the `|300` out of the description and give it to the picture as its `width`.
 
 An app that keeps addresses of its own in the text says where they lead with `lead`, a function of the address that gives an
 `RtLead`, or `null` for one that speaks for itself:
