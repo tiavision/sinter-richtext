@@ -55,17 +55,17 @@
             <button type="button" data-rt-cell="1" data-sn-attr="{ 'aria-label': text?.nextCell ?? 'Next cell' }"><rt-icon data-sn-with="{ name: 'nextCell' }"></rt-icon></button>
           </span>
           <slot name="toolbar">
-            <span class="group">
+            <span class="group own">
               <button type="button" data-rt-command="undo" data-sn-attr="{ 'aria-label': text?.undo ?? 'Undo', title: (text?.undo ?? 'Undo') + ' (' + (text?.ctrl ?? 'Ctrl') + '+Z)' }"><rt-icon data-sn-with="{ name: 'undo' }"></rt-icon></button>
               <button type="button" data-rt-command="redo" data-sn-attr="{ 'aria-label': text?.redo ?? 'Redo', title: (text?.redo ?? 'Redo') + ' (' + (text?.ctrl ?? 'Ctrl') + '+Y)' }"><rt-icon data-sn-with="{ name: 'redo' }"></rt-icon></button>
             </span>
-            <span class="group" data-rt-touch="list" hidden>
+            <span class="group own" data-rt-touch="list" hidden>
               <button type="button" data-rt-command="outdent" data-sn-attr="{ 'aria-label': text?.outdent ?? 'Move out', title: text?.outdent ?? 'Move out' }"><rt-icon data-sn-with="{ name: 'outdent' }"></rt-icon></button>
               <button type="button" data-rt-command="indent" data-sn-attr="{ 'aria-label': text?.indent ?? 'Move in', title: text?.indent ?? 'Move in' }"><rt-icon data-sn-with="{ name: 'indent' }"></rt-icon></button>
               <button type="button" data-rt-command="moveUp" data-sn-attr="{ 'aria-label': text?.moveUp ?? 'Move up', title: text?.moveUp ?? 'Move up' }"><rt-icon data-sn-with="{ name: 'moveUp' }"></rt-icon></button>
               <button type="button" data-rt-command="moveDown" data-sn-attr="{ 'aria-label': text?.moveDown ?? 'Move down', title: text?.moveDown ?? 'Move down' }"><rt-icon data-sn-with="{ name: 'moveDown' }"></rt-icon></button>
             </span>
-            <select data-rt-command="style" data-sn-attr="{ 'aria-label': text?.kind ?? 'Kind of text' }">
+            <select class="own" data-rt-command="style" data-sn-attr="{ 'aria-label': text?.kind ?? 'Kind of text' }">
               <option value="p" data-sn-text="text?.paragraph ?? 'Text'"></option>
               <template data-sn-for="n in !allow || allow.includes('heading') ? levels ?? [1, 2, 3, 4] : []" data-sn-key="n">
                 <option data-sn-attr="{ value: n }" data-sn-text="text?.headingOf ? text.headingOf(n) : 'Heading ' + n"></option>
@@ -74,21 +74,21 @@
                 <option value="code" data-sn-text="text?.codeBlock ?? 'Code'"></option>
               </template>
             </select>
-            <span class="group">
+            <span class="group own">
               <template data-sn-if="!allow || allow.includes('bold')"><button type="button" data-rt-command="bold" data-sn-attr="{ 'aria-label': text?.bold ?? 'Bold', title: (text?.bold ?? 'Bold') + ' (' + (text?.ctrl ?? 'Ctrl') + '+B)' }"><rt-icon data-sn-with="{ name: 'bold' }"></rt-icon></button></template>
               <template data-sn-if="!allow || allow.includes('italic')"><button type="button" data-rt-command="italic" data-sn-attr="{ 'aria-label': text?.italic ?? 'Italic', title: (text?.italic ?? 'Italic') + ' (' + (text?.ctrl ?? 'Ctrl') + '+I)' }"><rt-icon data-sn-with="{ name: 'italic' }"></rt-icon></button></template>
               <template data-sn-if="!allow || allow.includes('strikethrough')"><button type="button" data-rt-command="strikethrough" data-sn-attr="{ 'aria-label': text?.strikethrough ?? 'Strikethrough', title: (text?.strikethrough ?? 'Strikethrough') + ' (' + (text?.ctrl ?? 'Ctrl') + '+' + (text?.shift ?? 'Shift') + '+X)' }"><rt-icon data-sn-with="{ name: 'strikethrough' }"></rt-icon></button></template>
               <template data-sn-if="!allow || allow.includes('code')"><button type="button" data-rt-command="code" data-sn-attr="{ 'aria-label': text?.code ?? 'Code', title: (text?.code ?? 'Code') + ' (' + (text?.ctrl ?? 'Ctrl') + '+E)' }"><rt-icon data-sn-with="{ name: 'code' }"></rt-icon></button></template>
               <template data-sn-if="!allow || allow.includes('link')"><button type="button" data-rt-command="link" data-sn-attr="{ 'aria-label': text?.link ?? 'Link', title: (text?.link ?? 'Link') + ' (' + (text?.ctrl ?? 'Ctrl') + '+K)' }"><rt-icon data-sn-with="{ name: 'link' }"></rt-icon></button></template>
             </span>
-            <span class="group">
+            <span class="group own">
               <template data-sn-if="!allow || allow.includes('bulletList')"><button type="button" data-rt-command="bulletList" data-sn-attr="{ 'aria-label': text?.bulletList ?? 'Bulleted list', title: (text?.bulletList ?? 'Bulleted list') + ' (' + (text?.ctrl ?? 'Ctrl') + '+' + (text?.shift ?? 'Shift') + '+8)' }"><rt-icon data-sn-with="{ name: 'bulletList' }"></rt-icon></button></template>
               <template data-sn-if="!allow || allow.includes('orderedList')"><button type="button" data-rt-command="orderedList" data-sn-attr="{ 'aria-label': text?.orderedList ?? 'Numbered list', title: (text?.orderedList ?? 'Numbered list') + ' (' + (text?.ctrl ?? 'Ctrl') + '+' + (text?.shift ?? 'Shift') + '+7)' }"><rt-icon data-sn-with="{ name: 'orderedList' }"></rt-icon></button></template>
               <template data-sn-if="!allow || allow.includes('taskList')"><button type="button" data-rt-command="taskList" data-sn-attr="{ 'aria-label': text?.taskList ?? 'Task list', title: (text?.taskList ?? 'Task list') + ' (' + (text?.ctrl ?? 'Ctrl') + '+' + (text?.shift ?? 'Shift') + '+9)' }"><rt-icon data-sn-with="{ name: 'taskList' }"></rt-icon></button></template>
               <template data-sn-if="!allow || allow.includes('quote')"><button type="button" data-rt-command="quote" data-sn-attr="{ 'aria-label': text?.quote ?? 'Quote', title: text?.quote ?? 'Quote' }"><rt-icon data-sn-with="{ name: 'quote' }"></rt-icon></button></template>
             </span>
-            <template data-sn-if="files || entries?.length || !allow || allow.some((f) => f === 'table' || f === 'divider' || f === 'codeBlock' || f === 'quote')"><button type="button" data-rt-command="insert" aria-haspopup="menu" data-sn-attr="{ 'aria-label': text?.insert ?? 'Insert', title: text?.insert ?? 'Insert' }"><rt-icon data-sn-with="{ name: 'insert' }"></rt-icon></button></template>
-            <span class="group" data-rt-touch="text" hidden>
+            <template data-sn-if="files || entries?.length || !allow || allow.some((f) => f === 'table' || f === 'divider' || f === 'codeBlock' || f === 'quote')"><button type="button" class="own" data-rt-command="insert" aria-haspopup="menu" data-sn-attr="{ 'aria-label': text?.insert ?? 'Insert', title: text?.insert ?? 'Insert' }"><rt-icon data-sn-with="{ name: 'insert' }"></rt-icon></button></template>
+            <span class="group own" data-rt-touch="text" hidden>
               <button type="button" data-rt-command="moveUp" data-sn-attr="{ 'aria-label': text?.moveUp ?? 'Move up', title: text?.moveUp ?? 'Move up' }"><rt-icon data-sn-with="{ name: 'moveUp' }"></rt-icon></button>
               <button type="button" data-rt-command="moveDown" data-sn-attr="{ 'aria-label': text?.moveDown ?? 'Move down', title: text?.moveDown ?? 'Move down' }"><rt-icon data-sn-with="{ name: 'moveDown' }"></rt-icon></button>
             </span>
@@ -222,7 +222,7 @@
   .tools, .group { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
   .tools { gap: 2px 10px; }
   .tools [hidden] { display: none; }
-  .tools [aria-disabled='true'] { opacity: 0.4; cursor: default; }
+  .tools :is([aria-disabled='true'], :disabled) { opacity: 0.4; cursor: default; }
   .bar button, .switch, .link button, .card :is(button, a) {
     font: inherit;
     font-size: 0.875em;
@@ -390,6 +390,34 @@
     }
     .tools:popover-open { flex-wrap: nowrap; padding: 2px 6px calc(2px + env(safe-area-inset-bottom, 0px)); overflow: auto hidden; overscroll-behavior: contain; scrollbar-width: none; }
     .tools > *, .tools .group { flex: none; flex-wrap: nowrap; }
+    /* the editor's own buttons: first what one needs most, as not all of them are in sight. (An app's own stay as they are) */
+    .tools:has(.own) { column-gap: 2px; }
+    .tools .group.own:not([hidden]) { display: contents; }
+    .tools > .group:not(.own) { margin-inline-end: 8px; }
+    .own[data-rt-command='insert'] { order: 1; }
+    .own :is([data-rt-command='bulletList'], [data-rt-command='orderedList'], [data-rt-command='taskList']) { order: 2; }
+    .own [data-rt-command='link'] { order: 3; }
+    .own :is([data-rt-command='bold'], [data-rt-command='italic']) { order: 4; }
+    .own[data-rt-command='style'] { order: 5; }
+    .own :is([data-rt-command='undo'], [data-rt-command='redo']) { order: 6; }
+    .own :is([data-rt-command='strikethrough'], [data-rt-command='code'], [data-rt-command='quote']) { order: 7; }
+    .own[data-rt-touch='text'] button, .md .own[data-rt-touch='list'] button { order: 8; }
+    .own:is([data-rt-command='insert'], [data-rt-command='style']) { margin-inline: 8px; }
+    .own:is([data-rt-touch='text'], [data-rt-touch='list']) button:first-child { margin-inline-start: 8px; }
+    .own [data-rt-command='link'] { margin-inline-start: 8px; }
+    /* there is more of the row on that side */
+    .tools::before, .tools::after { content: ''; position: sticky; z-index: 1; flex: none; align-self: stretch; width: 28px; pointer-events: none; opacity: 0; }
+    .tools::before { order: -1; inset-inline-start: -6px; margin-inline-end: -30px; background: linear-gradient(to left, transparent, var(--rt-surface, Canvas) 85%); }
+    .tools::after { order: 99; inset-inline-end: -6px; margin-inline-start: -30px; background: linear-gradient(to right, transparent, var(--rt-surface, Canvas) 85%); }
+    .tools:dir(rtl)::before, .tools:dir(rtl)::after { scale: -1 1; }
+    .tools:popover-open[data-rt-before]::before, .tools:popover-open[data-rt-after]::after { opacity: 1; }
+    /* over the markdown the row has no ground of its own to fade into */
+    .md .tools { --rt-from: 0px; --rt-to: 0px; mask-image: linear-gradient(to right, transparent, #000 var(--rt-from) calc(100% - var(--rt-to)), transparent); }
+    .md .tools:dir(rtl) { mask-image: linear-gradient(to left, transparent, #000 var(--rt-from) calc(100% - var(--rt-to)), transparent); }
+    .md .tools[data-rt-before] { --rt-from: 28px; }
+    .md .tools[data-rt-after] { --rt-to: 28px; }
+    /* what cannot be done here, in a table, is not in the way */
+    .own:disabled, .own button:disabled { order: 9 !important; }
     .bar button, .switch, .link button { min-width: 44px; min-height: 44px; }
     .bar select, .ProseMirror .code .language { min-height: 44px; font-size: 16px; }
     /* a phone zooms into a field with smaller letters */

@@ -1360,6 +1360,41 @@ test('phone: a button of the row stays where it is when others come and go', asy
   await check();
 });
 
+test('phone: the row begins with what one needs most, and fades where it goes on', async () => {
+  const { page: p, check } = await open('visual.html', true);
+  await p.setViewportSize({ width: 360, height: 460 });
+  await p.tap(`${TEXT} p`);
+  await p.waitForSelector(DOCK);
+  const row = () => p.$$eval(`${DOCK} :is(button, select)`, (all) => all.filter((e) => e.checkVisibility()).map((e) => ({ name: (e as HTMLElement).dataset.rtCommand, left: e.getBoundingClientRect().left, right: e.getBoundingClientRect().right })).sort((a, b) => a.left - b.left));
+  const first = await row();
+  expect(first.map((b) => b.name)).toEqual(['insert', 'bulletList', 'orderedList', 'taskList', 'link', 'bold', 'italic', 'style', 'undo', 'redo', 'strikethrough', 'code', 'quote', 'moveUp', 'moveDown']);
+  expect(first.filter((b) => b.right <= 360).map((b) => b.name)).toEqual(['insert', 'bulletList', 'orderedList', 'taskList', 'link', 'bold', 'italic']);
+  expect(first.every((b, i) => !i || b.left >= first[i - 1]!.right)).toBe(true);
+  const fades = () => p.$eval(DOCK, (e) => [getComputedStyle(e, '::before').opacity, getComputedStyle(e, '::after').opacity]);
+  expect(await fades()).toEqual(['0', '1']);
+  await p.$eval(DOCK, (e) => { e.scrollLeft = 60; });
+  await expect.poll(fades).toEqual(['1', '1']);
+  await p.$eval(DOCK, (e) => { e.scrollLeft = 9999; });
+  await expect.poll(fades).toEqual(['1', '0']);
+  // the last one is all there
+  expect((await row()).at(-1)!.right).toBeLessThanOrEqual(360);
+  // the arrows go as the eye does
+  await p.keyboard.press('Alt+F10');
+  expect(await p.evaluate(() => (document.activeElement as HTMLElement).dataset.rtCommand)).toBe('insert');
+  await p.keyboard.press('ArrowRight');
+  expect(await p.evaluate(() => (document.activeElement as HTMLElement).dataset.rtCommand)).toBe('bulletList');
+  // in a table: its buttons, and none that do nothing there before those that do
+  await put(p, 'Mossley');
+  const cell = (await p.$$eval(`${DOCK} button`, (all) => all.filter((e) => e.checkVisibility()).map((e) => ({ el: (e as HTMLElement).dataset.rtCommand ?? '', off: (e as HTMLButtonElement).disabled, left: e.getBoundingClientRect().left })).sort((a, b) => a.left - b.left)));
+  expect(cell.slice(0, 8).map((b) => b.el)).toEqual(['', '', '', '', 'insert', 'link', 'bold', 'italic']);
+  expect(cell.slice(cell.findIndex((b) => b.off)).every((b) => b.off)).toBe(true);
+  // an app's own buttons stay as it has them
+  await p.$eval('#few .ProseMirror', (e) => (e as HTMLElement).focus());
+  await p.waitForSelector('#few .tools:popover-open');
+  expect(await p.$$eval('#few .tools button', (all) => all.filter((e) => e.checkVisibility()).sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left).map((e) => (e as HTMLElement).dataset.rtCommand))).toEqual(['bold', 'link']);
+  await check();
+});
+
 test('phone: from one editor to the next the page knows of the buttons', async () => {
   const { page: p, check } = await open('visual.html', true);
   const dock = () => p.evaluate(() => document.documentElement.style.getPropertyValue('--rt-dock'));

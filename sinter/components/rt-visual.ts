@@ -190,6 +190,12 @@ export class RtVisual extends RtVisualComponent {
     this.#name();
     this.#tools = roving(this.refs.toolbar, signal, () => this.#back());
 
+    // where the row of buttons goes on
+    this.refs.toolbar.addEventListener('scroll', () => this.#more(), { signal, passive: true });
+    const sized = new ResizeObserver(() => this.#more());
+    sized.observe(this.refs.toolbar);
+    signal.addEventListener('abort', () => sized.disconnect());
+
     this.root.addEventListener('mousedown', (e) => {
       // a button leaves the selection in the text
       const el = e.target as Element;
@@ -693,12 +699,20 @@ export class RtVisual extends RtVisualComponent {
       for (const [el, open] of [[toolbar, on && !form], [panel, on && form]] as const) if (el.matches(':popover-open') !== open) el.togglePopover(open);
       this.#showCard(on);
       this.#tell(this.#height(on));
+      this.#more();
       if (!on) host.style.removeProperty('--rt-room');
     };
     if (this.props.disabled) show(false);
     else if (this.root.contains(document.activeElement)) show(true);
     // a moment later: what a finger is on must not move away under it
     else this.#left = setTimeout(() => show(this.root.contains(document.activeElement)), 200);
+  }
+
+  /** Shows at which ends the row of buttons goes on. */
+  #more() {
+    const { toolbar } = this.refs, at = Math.abs(toolbar.scrollLeft), rest = toolbar.scrollWidth - toolbar.clientWidth - at;
+    toolbar.toggleAttribute('data-rt-before', at > 2);
+    toolbar.toggleAttribute('data-rt-after', rest > 2);
   }
 
   /** Does what a button of the row says; the button stays under the finger, whatever comes and goes beside it. */

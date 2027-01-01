@@ -6,11 +6,11 @@ const ITEMS = 'button, select, input, a[href], [tabindex]';
 export function roving(toolbar: HTMLElement, signal: AbortSignal, leave: () => void): { focus: () => boolean } {
   /** the button Tab leads to */
   let at: HTMLElement | undefined;
-  // (what is hidden, or in a menu of the app's own in the toolbar, is no part of the row)
+  // as they are seen: a stylesheet may order them (what is hidden, or in a menu of the app's own in the toolbar, is no part of the row)
   const items = () => [...toolbar.querySelectorAll<HTMLElement>(ITEMS)].filter((el) => {
     const within = el.parentElement!.closest('[popover], [role="menu"], [role="listbox"]');
     return (!within || !toolbar.contains(within) || within === toolbar) && !(el as HTMLButtonElement).disabled && !el.closest('[hidden]');
-  });
+  }).map((el) => ({ el, order: +getComputedStyle(el).order || 0 })).sort((a, b) => a.order - b.order).map(({ el }) => el);
   const set = (el: HTMLElement | undefined) => {
     at = el;
     for (const i of items()) {
