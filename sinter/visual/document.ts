@@ -2,7 +2,7 @@
 // block keeps its own markdown, and only an edited one is written anew. A block that would not come back the same is
 // shown as its markdown.
 import { tokenize } from '@tiaforge-ui/sinter-markdown/parser';
-import type { Node, Schema } from 'prosemirror-model';
+import type { Fragment, Node, Schema } from 'prosemirror-model';
 import type { Transform } from 'prosemirror-transform';
 import { mend } from './cells.js';
 import { align, patch } from './patch.js';
@@ -174,6 +174,14 @@ export class MarkdownText {
   save(doc: Node): string {
     if (this.#saved?.doc === doc) return this.#saved.text;
     return this.#write(doc).text;
+  }
+
+  /** The markdown of `content`, a part of this text that is copied: a block that is whole as it was written. */
+  copy(content: Fragment): string {
+    const [saved, origins] = [this.#saved, new Map(this.#origins)];
+    const { text } = this.#write(this.schema.nodes.doc!.create(null, content));
+    [this.#saved, this.#origins] = [saved, origins];
+    return text.replace(/\s+$/, '');
   }
 
   #write(doc: Node): { doc: Node; text: string; blocks: string[] } {

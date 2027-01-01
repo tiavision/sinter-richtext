@@ -1395,6 +1395,105 @@ test('phone: the row begins with what one needs most, and fades where it goes on
   await check();
 });
 
+/** loads the page again with a `visualViewport` the test sets, as a phone's keyboard lies over the page */
+const withKeyboard = async (p: Page) => {
+  await p.addInitScript(() => Object.defineProperty(window, 'visualViewport', { value: Object.assign(new EventTarget(), { height: innerHeight, width: innerWidth, offsetTop: 0, offsetLeft: 0, scale: 1 }) }));
+  await p.reload();
+  await p.waitForSelector('textarea, .ProseMirror');
+};
+/** where the line with the cursor of a textarea ends, counted in lines: the texts of these tests have none that wrap */
+const lineEnd = (p: Page, sel: string) => p.$eval(sel, (e) => {
+  const t = e as HTMLTextAreaElement, style = getComputedStyle(t);
+  return t.getBoundingClientRect().top + parseFloat(style.paddingTop) + t.value.slice(0, t.selectionEnd).split('\n').length * parseFloat(style.lineHeight) - t.scrollTop;
+});
+
+test('phone: over the markdown the buttons are above the keyboard too, and the line one writes in above them', async () => {
+  const { page: p, check } = await open('visual.html', true);
+  const AREA = '#post textarea', dock = () => p.evaluate(() => document.documentElement.style.getPropertyValue('--rt-dock'));
+  await p.tap('#post .switch');
+  await p.waitForSelector(AREA);
+  await p.waitForSelector(DOCK);
+  expect(await dock()).toMatch(/^\d+px$/);
+  const type = async (text: string, at: number) => { await p.fill(AREA, text); await p.$eval(AREA, (t, n) => (t as HTMLTextAreaElement).setSelectionRange(n, n), at); await p.waitForTimeout(60); };
+  const long = Array.from({ length: 40 }, (_, i) => `- line ${i}`).join('\n') + '\n\ntext';
+  await type(long, long.length);
+  const top = () => p.$eval(DOCK, (e) => e.getBoundingClientRect().top);
+  await expect.poll(async () => await lineEnd(p, AREA) <= await top()).toBe(true);
+  // the steps of a list are there in one
+  expect(await p.isVisible(`${DOCK} [data-rt-touch=list]`)).toBe(false);
+  await type(long, 3);
+  expect(await p.isVisible(`${DOCK} [data-rt-touch=list] [data-rt-command=indent]`)).toBe(true);
+  await expect.poll(() => lineEnd(p, AREA)).toBeGreaterThan(20);
+  await p.tap(`${DOCK} [data-rt-command=bold]`);
+  expect(await p.$eval(AREA, (t) => (t as HTMLTextAreaElement).value.split('\n')[0])).toBe('- **line** 0');
+  expect(await p.evaluate(() => document.activeElement?.tagName)).toBe('TEXTAREA');
+  await p.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await expect.poll(() => p.isVisible('#post .tools')).toBe(false);
+  expect(await dock()).toBe('');
+  await check();
+});
+
+test('phone: <rt-editor> has its buttons above the keyboard while one writes', async () => {
+  const { page: p, check } = await open('index.html', true);
+  const ROW = '.tools:popover-open';
+  await withKeyboard(p);
+  expect(await p.isVisible('.tools')).toBe(false);
+  await p.tap('textarea');
+  await p.waitForSelector(ROW);
+  // the keyboard comes
+  await p.evaluate(() => { Object.assign(window.visualViewport!, { height: innerHeight - 200 }); window.visualViewport!.dispatchEvent(new Event('resize')); });
+  const row = () => p.$eval(ROW, (e) => { const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; });
+  await expect.poll(async () => (await row()).bottom).toBe(260);
+  const long = Array.from({ length: 40 }, (_, i) => `line ${i}`).join('\n');
+  await p.fill('textarea', long);
+  await p.keyboard.type('!');
+  await expect.poll(async () => await lineEnd(p, 'textarea') <= (await row()).top).toBe(true);
+  await p.tap(`${ROW} [data-rt-command=bulletList]`);
+  expect(await value(p)).toBe(long.replace('line 39', '- line 39!'));
+  await p.$eval('textarea', (t) => (t as HTMLTextAreaElement).setSelectionRange(0, 0));
+  await expect.poll(() => lineEnd(p, 'textarea')).toBeGreaterThan(20);
+  // nothing to write in the preview
+  await p.$eval('.tabs button:last-child', (b) => (b as HTMLElement).click());
+  await expect.poll(() => p.evaluate(() => document.documentElement.style.getPropertyValue('--rt-dock'))).toBe('');
+  expect(await p.isVisible('.tools')).toBe(false);
+  await check();
+});
+
+test('visual: what is copied is markdown where there are no formats, but a part of one line is its text', async () => {
+  const { page: p, check } = await open('visual.html');
+  await p.waitForSelector(`${TEXT} h1`);
+  const copy = () => p.$eval(TEXT, (el) => {
+    const d = new DataTransfer();
+    el.dispatchEvent(new ClipboardEvent('copy', { clipboardData: d, bubbles: true, cancelable: true }));
+    return { text: d.getData('text/plain'), html: d.getData('text/html') };
+  });
+  const over = (from: string, to: string) => p.$eval(TEXT, (el, [from, to]) => {
+    const find = (w: string): [globalThis.Node, number] => { const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); for (let n = walk.nextNode(); n; n = walk.nextNode()) { const i = n.textContent!.indexOf(w); if (i >= 0) return [n, i]; } throw new Error(w); };
+    (el as HTMLElement).focus();
+    const [a, i] = find(from!), [b, k] = find(to!);
+    document.getSelection()!.setBaseAndExtent(a, i, b, k + to!.length);
+  }, [from, to]).then(() => p.waitForTimeout(30));
+  const before = await draft(p);
+  await p.focus(TEXT);
+  await p.keyboard.press(`${MOD}+a`);
+  const all = await copy();
+  expect(all.text).toBe(POST.trimEnd()); // as it was written
+  expect(all.html).toContain('<h1');
+  await over('short', '.');
+  expect((await copy()).text).toBe('short history of fish and chips.');
+  await over('ory of', 'Lon');
+  expect((await copy()).text).toBe('ory of [fish](https://example.com/fish)\nand **chips**.\n\n* Lon');
+  await over('London', 'Lancashire');
+  const list = await copy();
+  expect(list.text).toBe('* London\n* Lancashire');
+  expect(await draft(p)).toBe(before);
+  // without its formats: the words, not the signs
+  await clear(p);
+  await p.$eval(TEXT, (el, text) => { const d = new DataTransfer(); d.setData('text/plain', text); el.dispatchEvent(new KeyboardEvent('keydown', { key: 'V', keyCode: 86, shiftKey: true, ctrlKey: true, bubbles: true })); el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })); }, list.text);
+  expect((await draft(p))!.trim()).toBe('London\n\nLancashire');
+  await check();
+});
+
 test('phone: from one editor to the next the page knows of the buttons', async () => {
   const { page: p, check } = await open('visual.html', true);
   const dock = () => p.evaluate(() => document.documentElement.style.getPropertyValue('--rt-dock'));

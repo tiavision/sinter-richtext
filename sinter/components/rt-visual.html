@@ -264,7 +264,8 @@
   .check { position: absolute; inset: auto 0 0 12px; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
 
   /* the text, which the script draws */
-  .text { position: relative; padding-bottom: var(--rt-room, 0px); }
+  .text { position: relative; }
+  .text, .source { padding-bottom: var(--rt-room, 0px); }
   .ProseMirror { position: relative; min-height: 8em; max-height: 75vh; overflow-y: auto; padding: 10px 12px; outline: none; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; font-variant-ligatures: none; }
   .ProseMirror > * { margin: 0; }
   /* temper-ignore: the space between the blocks of a text, not a layout of the page's */
@@ -370,11 +371,8 @@
   /* a finger: the buttons are above the keyboard while one writes, in a row that scrolls, and the text is as high as
      it is long, as a box that scrolls in a page that scrolls is hard to move */
   @media (pointer: coarse) {
-    .field:not(.md) .bar .tools:not(:popover-open), .link:not(:popover-open) { display: none; }
-    .field:not(.md) > .bar.alone { display: contents; }
-    /* over the markdown, which has a box of its own to scroll, they stay where they are */
-    .md > .bar { flex-wrap: nowrap; }
-    .md > .bar .tools { flex-wrap: nowrap; min-width: 0; overflow: auto hidden; scrollbar-width: none; }
+    .bar .tools:not(:popover-open), .link:not(:popover-open) { display: none; }
+    .bar.alone { display: contents; }
     .tools:popover-open, .link:popover-open {
       position: fixed;
       inset: auto 0 var(--rt-keyboard, 0px) 0;
@@ -401,7 +399,7 @@
     .own[data-rt-command='style'] { order: 5; }
     .own :is([data-rt-command='undo'], [data-rt-command='redo']) { order: 6; }
     .own :is([data-rt-command='strikethrough'], [data-rt-command='code'], [data-rt-command='quote']) { order: 7; }
-    .own[data-rt-touch='text'] button, .md .own[data-rt-touch='list'] button { order: 8; }
+    .own[data-rt-touch='text'] button { order: 8; }
     .own:is([data-rt-command='insert'], [data-rt-command='style']) { margin-inline: 8px; }
     .own:is([data-rt-touch='text'], [data-rt-touch='list']) button:first-child { margin-inline-start: 8px; }
     .own [data-rt-command='link'] { margin-inline-start: 8px; }
@@ -411,11 +409,6 @@
     .tools::after { order: 99; inset-inline-end: -6px; margin-inline-start: -30px; background: linear-gradient(to right, transparent, var(--rt-surface, Canvas) 85%); }
     .tools:dir(rtl)::before, .tools:dir(rtl)::after { scale: -1 1; }
     .tools:popover-open[data-rt-before]::before, .tools:popover-open[data-rt-after]::after { opacity: 1; }
-    /* over the markdown the row has no ground of its own to fade into */
-    .md .tools { --rt-from: 0px; --rt-to: 0px; mask-image: linear-gradient(to right, transparent, #000 var(--rt-from) calc(100% - var(--rt-to)), transparent); }
-    .md .tools:dir(rtl) { mask-image: linear-gradient(to left, transparent, #000 var(--rt-from) calc(100% - var(--rt-to)), transparent); }
-    .md .tools[data-rt-before] { --rt-from: 28px; }
-    .md .tools[data-rt-after] { --rt-to: 28px; }
     /* what cannot be done here, in a table, is not in the way */
     .own:disabled, .own button:disabled { order: 9 !important; }
     .bar button, .switch, .link button { min-width: 44px; min-height: 44px; }
