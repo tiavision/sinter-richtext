@@ -6,12 +6,14 @@ import { createServer, type Server } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { build } from 'vite';
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { afterAll, beforeAll, expect, test as one } from 'vitest';
 import * as playwright from 'playwright';
 import type { Browser, Page } from 'playwright';
 import sinter from '@tiaforge-ui/sinter/vite';
 import { app } from './app.js';
 
+/** a few at once (vitest.config.ts), each in a page of its own; one that polls takes `expect` from its argument */
+const test = one.concurrent;
 const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; require-trusted-types-for 'script'";
 const a = app(`<meta http-equiv="Content-Security-Policy" content="${CSP}">`);
 /** the browser: Chromium, or with BROWSER=webkit the one of Safari */
@@ -684,7 +686,7 @@ test('visual: a language picked while the page draws again is the block\'s', asy
   await check();
 });
 
-test('visual: the same buttons work on the markdown', async () => {
+test('visual: the same buttons work on the markdown', async ({ expect }) => {
   const { page: p, check } = await open('visual.html');
   await p.waitForSelector(`${TEXT} h1`);
   await p.click('#post [data-rt-mode=markdown]');
@@ -843,7 +845,7 @@ test('visual and markdown: shows others where they are, and they stay at their w
 });
 
 // (an IME is played with Chromium's own protocol: no other browser has one)
-test.runIf(ENGINE === 'chromium')('a word being composed is not cut short by somebody else\'s edit, and both are kept', async () => {
+one.runIf(ENGINE === 'chromium')('a word being composed is not cut short by somebody else\'s edit, and both are kept', async () => {
   for (const mode of ['visual', 'markdown']) {
     const { page: p, check } = await open('visual.html');
     await p.waitForSelector(`${TEXT} h1`);
@@ -1114,7 +1116,7 @@ const caret = (p: Page) => p.evaluate(() => {
 });
 const DOCK = '#post .tools:popover-open';
 
-test('phone: the buttons are above the keyboard while one writes, and never over the line one writes in', async () => {
+test('phone: the buttons are above the keyboard while one writes, and never over the line one writes in', async ({ expect }) => {
   const { page: p, check } = await open('visual.html', true);
   await p.waitForSelector(`${TEXT} h1`);
   expect(await p.isVisible('#post .tools')).toBe(false);
@@ -1219,7 +1221,7 @@ test('visual: a card at a link says where it leads, opens it, and leads to its f
   await check();
 });
 
-test('visual: files pasted and dropped go to the app, and what they become stands where they were put', async () => {
+test('visual: files pasted and dropped go to the app, and what they become stands where they were put', async ({ expect }) => {
   const { page: p, check } = await open('visual.html');
   await p.waitForSelector(`${TEXT} h1`);
   await put(p, 'chips');
@@ -1271,7 +1273,7 @@ test('visual: files pasted and dropped go to the app, and what they become stand
   await check();
 });
 
-test('visual: a picture is described, replaced and removed from its card', async () => {
+test('visual: a picture is described, replaced and removed from its card', async ({ expect }) => {
   const { page: p, check } = await open('visual.html');
   await p.waitForSelector(`${TEXT} h1`);
   await p.click(`${TEXT} h1`);
@@ -1319,7 +1321,7 @@ test('visual: a picture is described, replaced and removed from its card', async
   await check();
 });
 
-test('phone: the card is above the buttons, and the line one is in above it', async () => {
+test('phone: the card is above the buttons, and the line one is in above it', async ({ expect }) => {
   const { page: p, check } = await open('visual.html', true);
   await p.waitForSelector(`${TEXT} h1`);
   await p.tap(`${TEXT} a`);
@@ -1338,7 +1340,7 @@ test('phone: the card is above the buttons, and the line one is in above it', as
   await check();
 });
 
-test('phone: a button of the row stays where it is when others come and go', async () => {
+test('phone: a button of the row stays where it is when others come and go', async ({ expect }) => {
   const { page: p, check } = await open('visual.html', true);
   await p.tap(`${TEXT} p`);
   await p.waitForSelector(DOCK);
@@ -1360,7 +1362,7 @@ test('phone: a button of the row stays where it is when others come and go', asy
   await check();
 });
 
-test('phone: the row begins with what one needs most, and fades where it goes on', async () => {
+test('phone: the row begins with what one needs most, and fades where it goes on', async ({ expect }) => {
   const { page: p, check } = await open('visual.html', true);
   await p.setViewportSize({ width: 360, height: 460 });
   await p.tap(`${TEXT} p`);
@@ -1407,7 +1409,7 @@ const lineEnd = (p: Page, sel: string) => p.$eval(sel, (e) => {
   return t.getBoundingClientRect().top + parseFloat(style.paddingTop) + t.value.slice(0, t.selectionEnd).split('\n').length * parseFloat(style.lineHeight) - t.scrollTop;
 });
 
-test('phone: over the markdown the buttons are above the keyboard too, and the line one writes in above them', async () => {
+test('phone: over the markdown the buttons are above the keyboard too, and the line one writes in above them', async ({ expect }) => {
   const { page: p, check } = await open('visual.html', true);
   const AREA = '#post textarea', dock = () => p.evaluate(() => document.documentElement.style.getPropertyValue('--rt-dock'));
   await p.tap('#post .switch');
@@ -1433,7 +1435,7 @@ test('phone: over the markdown the buttons are above the keyboard too, and the l
   await check();
 });
 
-test('phone: <rt-editor> has its buttons above the keyboard while one writes', async () => {
+test('phone: <rt-editor> has its buttons above the keyboard while one writes', async ({ expect }) => {
   const { page: p, check } = await open('index.html', true);
   const ROW = '.tools:popover-open';
   await withKeyboard(p);
@@ -1578,7 +1580,7 @@ test('visual: what somebody else wrote while one was in the markdown is not undo
   await check();
 });
 
-test('phone: from one editor to the next the page knows of the buttons', async () => {
+test('phone: from one editor to the next the page knows of the buttons', async ({ expect }) => {
   const { page: p, check } = await open('visual.html', true);
   const dock = () => p.evaluate(() => document.documentElement.style.getPropertyValue('--rt-dock'));
   const focus = (sel: string) => p.$eval(sel, (e) => (e as HTMLElement).focus());
@@ -1612,6 +1614,8 @@ test('phone: on its side the fields of a link, and a menu, are as high as what t
   await p.tap('#post .card:popover-open [data-rt-card=edit]');
   await p.waitForSelector('#post .link:popover-open');
   const inSight = (sel: string) => p.$eval(sel, (e) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= 150; });
+  // (the field has the cursor a frame later, and Escape is for it)
+  await p.waitForSelector('#post .link input:focus');
   for (const sel of ['.link', '[data-rt-link=address]', '[data-rt-link=text]', '[data-rt-link=set]']) expect(await inSight(`#post ${sel}`), sel).toBe(true);
   await p.keyboard.press('Escape');
   await put(p, 'Mossley');

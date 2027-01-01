@@ -1,18 +1,25 @@
-# The tests on every push and pull request: sinter check over the fixtures, the types, the commands and the
+# The tests on every pull request and on main: sinter check over the fixtures, the types, the commands and the
 # browser tests (test/browser.test.ts) in Chromium and in WebKit, the engine of Safari and of every browser on an iPhone.
 name: CI
 
 on:
   push:
+    branches: [main] # a branch is tested by its pull request
   pull_request:
   workflow_call: # by release.yml, before a version is published
 
 permissions:
   contents: read
 
+# a new push to a pull request ends the run of the one before
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -20,12 +27,17 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      # (the runner has what Chromium needs: nothing from apt)
+      - run: npx playwright install --only-shell chromium
       - run: npx sinter check
       - run: npm run typecheck
       - run: npm test
   webkit:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # WebKit needs more than a hundred packages, which apt took up to twenty minutes to fetch: here they are, with the
+    # browser. The version is that of playwright in package-lock.json: change both together.
+    container: mcr.microsoft.com/playwright:v1.66.1-noble
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -33,7 +45,6 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps webkit
       - run: npx vitest run test/browser.test.ts
         env:
           BROWSER: webkit
