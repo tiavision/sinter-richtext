@@ -16,12 +16,14 @@ import { heading, headingAt, table as tableText, type Command as TextCommand } f
 import { Moves } from '../flag.js';
 import type { RtInsert } from '../insert.js';
 import { choose, filesOf, sort, type RtPlaced } from '../files.js';
+import { revealCaret } from '../caret.js';
+import { Dock } from '../dock.js';
+import { reveal } from '../reveal.js';
 import { roving } from '../roving.js';
 import type { RtLead, RtPlace } from '../sinter.types.js';
 import { mergeText } from '../text.js';
 import { address } from '../visual/address.js';
 import { afterCode, describe, endFence, formats, imageAt, insertDivider, insertNodes, languageOf, leaveCode, linkAt, linkText, linkBefore, listAt, mark, move, nameLanguage, pasteLink, plainAtStart, replaceBlocks, rules, setLink, setStyle, setWidth, sink, styleAt, toggleList, toggleQuote, tidy, unlink } from '../visual/commands.js';
-import { reveal } from '../visual/reveal.js';
 import { MarkdownText } from '../visual/document.js';
 import { others } from '../visual/others.js';
 import { pictureOf } from '../visual/picture.js';
@@ -52,12 +54,10 @@ export class RtVisual extends RtVisualComponent {
   #pasting = false;
   /** where the writer is, as last said */
   #place = 'null';
-  /** a finger points here: the buttons are above the keyboard */
-  #finger = globalThis.matchMedia?.('(pointer: coarse)');
+  /** the buttons, above the keyboard for a finger */
+  #row!: Dock;
   /** the timer that takes the buttons away once the writer has left */
   #left: ReturnType<typeof setTimeout> | undefined;
-  /** the room the buttons take above the keyboard, as told to the page */
-  #docked = 0;
   /** the button of the row that is being pressed */
   #held: HTMLElement | null = null;
   /** the card stays away: the writer is typing, or has closed it */
@@ -90,6 +90,7 @@ export class RtVisual extends RtVisualComponent {
     const signal = this.#stop.signal;
     const { host, panel, check, card } = this.refs;
     this.#allow = JSON.stringify([this.props.allow, this.props.levels]);
+    this.#row = new Dock(this.root, this.refs.toolbar, signal, { moved: () => this.#reveal(), changed: () => this.#dock() });
     this.#view = new EditorView(host, {
       state: this.#fresh(this.props.value),
       editable: () => !this.props.disabled,
@@ -163,7 +164,9 @@ export class RtVisual extends RtVisualComponent {
         this.#plain = plain;
         return undefined as unknown as Slice;
       },
-      clipboardTextSerializer: (slice) => cellText(slice) ?? slice.content.textBetween(0, slice.content.size, '\n\n', (n) => n.type.spec.leafText?.(n) ?? ''),
+      clipboardTextSerializer: (slice) => cellText(slice) ?? this.#copied(slice),
+      // what was copied here, and is to come in without its formats: its text, not its markdown
+      transformPastedText: (text) => (!this.#view.state.selection.$from.parent.type.spec.code && copied && lf(text).trim() === copied.markdown ? copied.text : text),
       handlePaste: (view, event, slice) => {
         const { clipboardData } = event, text = clipboardData?.getData('text/plain') ?? '';
         if (this.#pasteAddress(text)) return true;
@@ -189,12 +192,6 @@ export class RtVisual extends RtVisualComponent {
     this.#count();
     this.#name();
     this.#tools = roving(this.refs.toolbar, signal, () => this.#back());
-
-    // where the row of buttons goes on
-    this.refs.toolbar.addEventListener('scroll', () => this.#more(), { signal, passive: true });
-    const sized = new ResizeObserver(() => this.#more());
-    sized.observe(this.refs.toolbar);
-    signal.addEventListener('abort', () => sized.disconnect());
 
     this.root.addEventListener('mousedown', (e) => {
       // a button leaves the selection in the text
@@ -227,7 +224,9 @@ export class RtVisual extends RtVisualComponent {
     }, { signal });
     // the line of the markdown the writer is in
     this.root.addEventListener('cursor', (e) => {
-      if (e.target !== this.root && this.#source) this.#follow();
+      if (e.target === this.root || !this.#source) return;
+      this.#follow();
+      if ((e as CustomEvent<unknown>).detail) this.#reveal();
     }, { signal });
     panel.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') this.#closeForm();
@@ -258,10 +257,9 @@ export class RtVisual extends RtVisualComponent {
     check.addEventListener('focus', () => this.#view.focus(), { signal });
     host.addEventListener('focusin', () => this.#say(), { signal });
     this.root.addEventListener('focusin', () => this.#dock(), { signal });
-    this.#finger?.addEventListener('change', () => this.#dock(), { signal });
     // the browser moves the cursor, and does not know what lies over the text
     host.addEventListener('keydown', (e) => {
-      if (/^(?:Arrow|Page|Home|End)/.test(e.key)) requestAnimationFrame(() => this.#view.hasFocus() && this.#reveal());
+      if (/^(?:Arrow|Page|Home|End)/.test(e.key)) requestAnimationFrame(() => this.#reveal());
     }, { signal });
     // to a button of the bar is not away
     this.root.addEventListener('focusout', (e) => {
@@ -331,7 +329,6 @@ export class RtVisual extends RtVisualComponent {
     clearTimeout(this.#mend);
     clearTimeout(this.#left);
     cancelAnimationFrame(this.#frame);
-    this.#tell(0);
     this.#view.destroy();
   }
 
@@ -562,6 +559,19 @@ export class RtVisual extends RtVisualComponent {
     return name === 'undo' ? undoDepth(state) > 0 : name === 'redo' ? redoDepth(state) > 0 : this.#command(name)(state);
   }
 
+  /** What is copied, for where there are no formats: its markdown, or the text alone of a part of one line. */
+  #copied({ content }: Slice): string {
+    const text = content.textBetween(0, content.size, '\n\n', (n) => n.type.spec.leafText?.(n) ?? '');
+    let only = content;
+    while (only.childCount === 1 && !only.firstChild!.isLeaf && !only.firstChild!.isTextblock) only = only.firstChild!.content;
+    const image = only.childCount === 1 && only.firstChild!.type.name === 'image';
+    copied = null;
+    if (!image && (only.childCount < 2 || only.firstChild!.isInline)) return text;
+    const markdown = this.#text.copy(image ? Fragment.from(this.#schema.nodes.paragraph!.create(null, only)) : content);
+    copied = { markdown: lf(markdown).trim(), text };
+    return markdown;
+  }
+
   /** Reads what is pasted, by the formats the text may have at that time. */
   #parser(): DOMParser {
     const parser: Pick<DOMParser, 'parseSlice'> = {
@@ -639,32 +649,22 @@ export class RtVisual extends RtVisualComponent {
     };
     pop.addEventListener('pointerover', size, { signal });
     pop.addEventListener('focusin', size, { signal });
-    const seen = globalThis.visualViewport;
-    let height = seen?.height ?? 0;
-    const above = () => {
-      this.#keyboard();
-      // a keyboard came or went, not the browser's own bar, which goes as one scrolls
-      if (Math.abs(seen!.height - height) < 100) return;
-      height = seen!.height;
-      if (this.#view.hasFocus()) this.#reveal();
-    };
-    seen?.addEventListener('resize', above, { signal });
-    seen?.addEventListener('scroll', above, { signal });
-    globalThis.addEventListener('resize', () => this.#keyboard(), { signal });
-  }
-
-  /** A phone's keyboard may lie over the page: what is at its end stands on the keyboard. */
-  #keyboard() {
-    const seen = globalThis.visualViewport;
-    // (a page zoomed into has no more under it than before)
-    if (!seen) return;
-    this.root.style.setProperty('--rt-keyboard', `${Math.max(0, Math.round(innerHeight - seen.height * seen.scale - seen.offsetTop))}px`);
-    this.root.style.setProperty('--rt-seen', `${Math.round(seen.height * seen.scale)}px`);
   }
 
   /** a finger writes: the buttons are above the keyboard */
   get #fingers(): boolean {
-    return !!this.#finger?.matches && 'showPopover' in this.refs.toolbar;
+    return this.#row.fingers;
+  }
+
+  /** the field of the markdown, where it is shown */
+  get #input(): HTMLTextAreaElement | null {
+    return this.#source?.querySelector('textarea') ?? null;
+  }
+
+  /** One writes: the focus is in here, and over the markdown not in its preview. */
+  get #writes(): boolean {
+    const at = document.activeElement, source = this.#source;
+    return !this.props.disabled && this.root.contains(at) && (!source?.contains(at) || at === this.#input);
   }
 
   /** how high what stands above the keyboard is */
@@ -677,9 +677,8 @@ export class RtVisual extends RtVisualComponent {
   #dock() {
     const { toolbar, panel, cells, host } = this.refs;
     const text = this.#mode === 'markdown';
-    // over the markdown the buttons stay where they are
-    const finger = this.#fingers && !text;
-    const { state } = this.#view, list = text || !!listAt(state.selection.$from), table = !text && !!cellAt(state);
+    const finger = this.#fingers;
+    const { state } = this.#view, list = text ? this.#inItem() : !!listAt(state.selection.$from), table = !text && !!cellAt(state);
     const held = this.#held, was = held?.getBoundingClientRect().left ?? 0;
     let changed = cells.hidden !== !(table && this.#small);
     cells.hidden = !(table && this.#small);
@@ -689,30 +688,28 @@ export class RtVisual extends RtVisualComponent {
     }
     for (const el of [toolbar, panel]) if (el.popover !== (finger ? 'manual' : null)) el.popover = finger ? 'manual' : null;
     clearTimeout(this.#left);
-    const at = () => this.#mode === 'visual' && !this.props.disabled && this.root.contains(document.activeElement);
-    if (!finger) { this.#tell(0); this.#showCard(at()); return; }
+    if (!finger) { this.#tell(0); this.#showCard(!text && this.#writes); return; }
     // what is for this place is at the start of the row
     if (changed) toolbar.scrollLeft = held?.checkVisibility() ? toolbar.scrollLeft + held.getBoundingClientRect().left - was : 0;
     const show = (on: boolean) => {
-      if (on && !this.#docked) this.#keyboard();
+      if (on && !this.#row.height) this.#row.keyboard();
       const form = !!this.state.form;
       for (const [el, open] of [[toolbar, on && !form], [panel, on && form]] as const) if (el.matches(':popover-open') !== open) el.togglePopover(open);
-      this.#showCard(on);
+      this.#showCard(on && !text);
       this.#tell(this.#height(on));
-      this.#more();
-      if (!on) host.style.removeProperty('--rt-room');
+      this.#row.more();
+      if (!on) for (const el of [host, this.root.querySelector<HTMLElement>('.source')]) el?.style.removeProperty('--rt-room');
     };
     if (this.props.disabled) show(false);
-    else if (this.root.contains(document.activeElement)) show(true);
+    else if (this.#writes) show(true);
     // a moment later: what a finger is on must not move away under it
-    else this.#left = setTimeout(() => show(this.root.contains(document.activeElement)), 200);
+    else this.#left = setTimeout(() => show(this.#writes), 200);
   }
 
-  /** Shows at which ends the row of buttons goes on. */
-  #more() {
-    const { toolbar } = this.refs, at = Math.abs(toolbar.scrollLeft), rest = toolbar.scrollWidth - toolbar.clientWidth - at;
-    toolbar.toggleAttribute('data-rt-before', at > 2);
-    toolbar.toggleAttribute('data-rt-after', rest > 2);
+  /** Whether the line of the markdown one is in is an item of a list. */
+  #inItem(): boolean {
+    const input = this.#input, to = input?.selectionStart ?? 0;
+    return !!input && /^[ \t>]*(?:[-*+]|\d+[.)])[ \t]/.test(input.value.slice(input.value.lastIndexOf('\n', to - 1) + 1).split('\n', 1)[0]!);
   }
 
   /** Does what a button of the row says; the button stays under the finger, whatever comes and goes beside it. */
@@ -724,25 +721,21 @@ export class RtVisual extends RtVisualComponent {
 
   /** Tells the page how much of its end is under the buttons. */
   #tell(height: number) {
-    if (height === this.#docked && (!height || docked === this)) return;
-    const { style } = document.documentElement;
-    if (height) {
-      style.setProperty('--rt-dock', `${height}px`);
-      docked = this;
-    } else if (docked === this) {
-      // (another editor's may have come since)
-      style.removeProperty('--rt-dock');
-      docked = null;
-    }
-    this.#docked = height;
-    if (height && this.#view.hasFocus()) requestAnimationFrame(() => !this.#stop.signal.aborted && this.#view.hasFocus() && this.#reveal());
+    if (this.#row.tell(height) && height) requestAnimationFrame(() => !this.#stop.signal.aborted && this.#reveal());
   }
 
   /** Scrolls to where the writer is, clear of the bars. */
   #reveal() {
+    const { bar, host } = this.refs, input = this.#input;
+    if (input) {
+      // (a browser does it itself where nothing lies over the text)
+      if (this.#fingers && document.activeElement === input) revealCaret(input, bar, this.root.querySelector('.source')!, this.#row.height);
+      return;
+    }
+    if (!this.#view.hasFocus()) return;
     const { selection } = this.#view.state;
     const node = selection instanceof NodeSelection ? this.#view.nodeDOM(selection.from) : null;
-    reveal(this.#view.dom, () => (node instanceof Element ? node.getBoundingClientRect() : this.#view.coordsAtPos(selection.head, 1)), this.refs.bar, this.refs.host, this.#docked);
+    reveal(this.#view.dom, () => (node instanceof Element ? node.getBoundingClientRect() : this.#view.coordsAtPos(selection.head, 1)), bar, host, this.#row.height);
   }
 
   /** A button of a table was pressed: at its edge, over a column, beside a row, or in a menu. */
@@ -1184,8 +1177,8 @@ const toHeading = (n: number): TextCommand => (s) => (headingAt(s) === n ? s : h
 /** what the action of an entry of the menu to put something in begins with */
 const ENTRY = 'insert:';
 let menus = 0;
-/** the editor whose buttons are above the keyboard, and told to the page */
-let docked: RtVisual | null = null;
+/** what was copied last as markdown, and its text */
+let copied: { markdown: string; text: string } | null = null;
 
 const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 

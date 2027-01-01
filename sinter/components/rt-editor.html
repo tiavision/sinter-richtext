@@ -29,7 +29,7 @@
 -->
 <template data-sn-props="{ value: string; label: string; layout?: 'tabs' | 'split'; placeholder?: string; rows?: number; required?: boolean; disabled?: boolean; maxlength?: number; describedby?: string; invalid?: boolean; text?: Partial<RtText>; cursors?: RtCursor[]; files?: string; bare?: boolean }" data-sn-emits="{ change: string; cursor: RtPlace | null; files: RtFiles }">
   <div class="rt" data-rt-editor data-sn-state="{ tab: 'write', holding: false, held: '', waits: '', refused: '' }" data-sn-class="{ split: layout === 'split', bare }">
-    <div class="bar" data-sn-show="!bare || layout !== 'split'">
+    <div class="bar" data-sn-ref="bar" data-sn-show="!bare || layout !== 'split'">
       <template data-sn-if="layout !== 'split'">
         <div class="tabs" role="tablist" data-sn-attr="{ 'aria-label': label }">
           <button type="button" role="tab" data-sn-attr="{ 'aria-selected': tab === 'write' ? 'true' : 'false' }" data-sn-on-click="tab = 'write'" data-sn-text="text?.write ?? 'Write'"></button>
@@ -39,25 +39,25 @@
       <div class="tools" role="toolbar" data-sn-attr="{ 'aria-label': text?.formatting ?? 'Formatting' }" data-sn-ref="toolbar" data-sn-show="!bare && (layout === 'split' || tab === 'write')">
         <template data-sn-if="!bare">
         <slot name="toolbar">
-          <span class="group">
+          <span class="own group">
             <button type="button" data-rt-command="heading" data-sn-attr="{ 'aria-label': text?.heading ?? 'Heading', title: text?.heading ?? 'Heading' }"><rt-icon data-sn-with="{ name: 'heading' }"></rt-icon></button>
             <button type="button" data-rt-command="bold" data-sn-attr="{ 'aria-label': text?.bold ?? 'Bold', title: (text?.bold ?? 'Bold') + ' (' + (text?.ctrl ?? 'Ctrl') + '+B)' }"><rt-icon data-sn-with="{ name: 'bold' }"></rt-icon></button>
             <button type="button" data-rt-command="italic" data-sn-attr="{ 'aria-label': text?.italic ?? 'Italic', title: (text?.italic ?? 'Italic') + ' (' + (text?.ctrl ?? 'Ctrl') + '+I)' }"><rt-icon data-sn-with="{ name: 'italic' }"></rt-icon></button>
             <button type="button" data-rt-command="strikethrough" data-sn-attr="{ 'aria-label': text?.strikethrough ?? 'Strikethrough', title: (text?.strikethrough ?? 'Strikethrough') + ' (' + (text?.ctrl ?? 'Ctrl') + '+' + (text?.shift ?? 'Shift') + '+X)' }"><rt-icon data-sn-with="{ name: 'strikethrough' }"></rt-icon></button>
           </span>
-          <span class="group">
+          <span class="own group">
             <button type="button" data-rt-command="quote" data-sn-attr="{ 'aria-label': text?.quote ?? 'Quote', title: text?.quote ?? 'Quote' }"><rt-icon data-sn-with="{ name: 'quote' }"></rt-icon></button>
             <button type="button" data-rt-command="code" data-sn-attr="{ 'aria-label': text?.code ?? 'Code', title: (text?.code ?? 'Code') + ' (' + (text?.ctrl ?? 'Ctrl') + '+E)' }"><rt-icon data-sn-with="{ name: 'code' }"></rt-icon></button>
             <button type="button" data-rt-command="link" data-sn-attr="{ 'aria-label': text?.link ?? 'Link', title: (text?.link ?? 'Link') + ' (' + (text?.ctrl ?? 'Ctrl') + '+K)' }"><rt-icon data-sn-with="{ name: 'link' }"></rt-icon></button>
             <template data-sn-if="files"><button type="button" data-rt-command="file" data-sn-attr="{ 'aria-label': text?.file ?? 'File', title: text?.file ?? 'File' }"><rt-icon data-sn-with="{ name: 'file' }"></rt-icon></button></template>
           </span>
-          <span class="group">
+          <span class="own group">
             <button type="button" data-rt-command="bulletList" data-sn-attr="{ 'aria-label': text?.bulletList ?? 'Bulleted list', title: (text?.bulletList ?? 'Bulleted list') + ' (' + (text?.ctrl ?? 'Ctrl') + '+' + (text?.shift ?? 'Shift') + '+8)' }"><rt-icon data-sn-with="{ name: 'bulletList' }"></rt-icon></button>
             <button type="button" data-rt-command="orderedList" data-sn-attr="{ 'aria-label': text?.orderedList ?? 'Numbered list', title: (text?.orderedList ?? 'Numbered list') + ' (' + (text?.ctrl ?? 'Ctrl') + '+' + (text?.shift ?? 'Shift') + '+7)' }"><rt-icon data-sn-with="{ name: 'orderedList' }"></rt-icon></button>
             <button type="button" data-rt-command="taskList" data-sn-attr="{ 'aria-label': text?.taskList ?? 'Task list', title: (text?.taskList ?? 'Task list') + ' (' + (text?.ctrl ?? 'Ctrl') + '+' + (text?.shift ?? 'Shift') + '+9)' }"><rt-icon data-sn-with="{ name: 'taskList' }"></rt-icon></button>
           </span>
           <!-- a phone has no Tab key -->
-          <span class="group touch">
+          <span class="own group touch">
             <button type="button" data-rt-command="outdent" data-sn-attr="{ 'aria-label': text?.outdent ?? 'Move out', title: text?.outdent ?? 'Move out' }"><rt-icon data-sn-with="{ name: 'outdent' }"></rt-icon></button>
             <button type="button" data-rt-command="indent" data-sn-attr="{ 'aria-label': text?.indent ?? 'Move in', title: text?.indent ?? 'Move in' }"><rt-icon data-sn-with="{ name: 'indent' }"></rt-icon></button>
           </span>
@@ -65,7 +65,7 @@
         </template>
       </div>
     </div>
-    <div class="panes">
+    <div class="panes" data-sn-ref="panes">
       <textarea data-sn-ref="input" spellcheck="true" data-sn-show="layout === 'split' || tab === 'write'" data-sn-attr="{ value: holding ? held : value, placeholder, rows: rows ?? 8, required, disabled, maxlength, 'aria-label': label, 'aria-describedby': describedby, 'aria-invalid': invalid ? 'true' : null }" data-sn-on-input="!holding && emit('change', $el.value)"></textarea>
       <div class="others" aria-hidden="true" data-sn-show="!!cursors?.length && (layout === 'split' || tab === 'write')"><div data-sn-ref="others"></div></div>
       <template data-sn-if="layout === 'split' || tab === 'preview'">
@@ -117,7 +117,7 @@
   button:hover { background: var(--rt-soft); border-color: var(--rt-line); }
   button:focus-visible { outline: 2px solid Highlight; outline-offset: 1px; }
   [role='tab'][aria-selected='true'] { border-color: var(--rt-line); background: Canvas; font-weight: 600; }
-  .panes { display: grid; }
+  .panes { display: grid; padding-bottom: var(--rt-room, 0px); }
   textarea {
     grid-area: 1 / 1;
     box-sizing: border-box;
@@ -148,13 +148,49 @@
     .split textarea { max-height: 75vh; }
     .split .preview { contain: size; max-height: none; border-top: 0; border-left: 1px solid var(--rt-line); }
   }
-  /* a finger: buttons it can hit, in a row that scrolls; and a phone zooms into a field with smaller letters */
+  /* a finger: buttons it can hit, in a row above the keyboard that scrolls; and a phone zooms into a field with smaller letters.
+     The text is as high as it is long, as a box that scrolls in a page that scrolls is hard to move */
   @media (pointer: coarse) {
-    .tools { flex-wrap: nowrap; min-width: 0; overflow: auto hidden; scrollbar-width: none; }
-    .tools > *, .group { flex: none; flex-wrap: nowrap; }
+    .rt:not(.bare) .tools:not(:popover-open) { display: none; }
+    .split > .bar:not([hidden]) { display: contents; }
+    .tools:popover-open {
+      position: fixed;
+      inset: auto 0 var(--rt-keyboard, 0px) 0;
+      box-sizing: border-box;
+      width: auto;
+      max-width: none;
+      margin: 0;
+      border: 0;
+      border-top: 1px solid var(--rt-line);
+      color: inherit;
+      background: var(--rt-surface, Canvas);
+      flex-wrap: nowrap;
+      padding: 2px 6px calc(2px + env(safe-area-inset-bottom, 0px));
+      overflow: auto hidden;
+      overscroll-behavior: contain;
+      scrollbar-width: none;
+    }
+    .tools > *, .tools .group { flex: none; flex-wrap: nowrap; }
     .touch { display: flex; }
     button { min-width: 44px; min-height: 44px; }
     textarea { font-size: max(16px, 0.9em); }
+    .rt:not(.split) textarea { field-sizing: content; min-height: calc(var(--rt-rows, 8) * 1.5em + 20px); resize: none; }
+    /* the editor's own buttons: first what one needs most, as <rt-visual> has them */
+    .tools:has(.own) { column-gap: 2px; }
+    .tools .own { display: contents; }
+    .own [data-rt-command='file'] { order: 1; margin-inline-end: 8px; }
+    .own :is([data-rt-command='bulletList'], [data-rt-command='orderedList'], [data-rt-command='taskList']) { order: 2; }
+    .own [data-rt-command='link'] { order: 3; margin-inline-start: 8px; }
+    .own :is([data-rt-command='bold'], [data-rt-command='italic']) { order: 4; }
+    .own [data-rt-command='heading'] { order: 5; }
+    .own :is([data-rt-command='strikethrough'], [data-rt-command='code'], [data-rt-command='quote']) { order: 7; }
+    .own :is([data-rt-command='outdent'], [data-rt-command='indent']) { order: 8; }
+    /* there is more of the row on that side */
+    .tools::before, .tools::after { content: ''; position: sticky; z-index: 1; flex: none; align-self: stretch; width: 28px; pointer-events: none; opacity: 0; }
+    .tools::before { order: -1; inset-inline-start: -6px; margin-inline-end: -30px; background: linear-gradient(to left, transparent, var(--rt-surface, Canvas) 85%); }
+    .tools::after { order: 99; inset-inline-end: -6px; margin-inline-start: -30px; background: linear-gradient(to right, transparent, var(--rt-surface, Canvas) 85%); }
+    .tools:dir(rtl)::before, .tools:dir(rtl)::after { scale: -1 1; }
+    .tools:popover-open[data-rt-before]::before, .tools:popover-open[data-rt-after]::after { opacity: 1; }
   }
   /* others who write here: a line in their color, their name for a moment and when pointed at */
   .rt-cursor { position: relative; border-inline-start: 2px solid var(--rt-of); margin-inline: -1px; pointer-events: auto; user-select: none; }

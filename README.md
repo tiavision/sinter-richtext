@@ -100,6 +100,9 @@ arrow at the end of a line leaves inline code.
 Pasted text that clearly is markdown, such as an answer copied from a chat, comes in as what it says, as far as `allow` goes; HTML beside
 it is preferred when it says how the text looks. With Ctrl/⌘+Shift+V any text comes in as it is.
 
+What is copied keeps its formats where the other side takes them, and is markdown where it takes text alone, such as a chat or a
+code editor. A part of one line is its words, and cells are those of a spreadsheet.
+
 Its look follows the page's font and colors. `--rt-link`, set on the page or around the editor, is the color of links in the
 text (the browser's without it). The library's styles are in the layer `sinter-lib`: with a stylesheet that styles bare
 elements in a layer of its own (temper), put that layer first (`@layer tm, sinter-lib;` before any other CSS).
@@ -163,7 +166,8 @@ export const lead = (pages: Page[]) => (href: string): RtLead | null => {
 With a finger (`pointer: coarse`) the toolbar is there while one writes: one row above the keyboard, which scrolls sideways. It
 begins with what is for the place one is in: the steps of a list, or a table's menus. Then come "+", the lists, the link, bold and italic, and
 what is needed less after them; an edge that fades says that there is more. Buttons of the app's own (`toolbar`) keep their order. The link's fields come in its place.
-The text is as high as it is long, without a box of its own to scroll.
+The text is as high as it is long, without a box of its own to scroll. Over the markdown, and in `<rt-editor>` on its own, the
+buttons are there too; only with `layout: 'split'` the source keeps a box of its own, so that the preview stays near.
 
 The line one writes in is kept clear of the toolbar and the keyboard, and on a computer of a toolbar the app made
 `position: sticky`. For bars of its own the app says so as for any page, with `scroll-padding` on the box that scrolls (or on
@@ -398,6 +402,8 @@ sinter/
     rt-icon.html         the toolbar's icons (Lucide's)
   commands.ts            the commands on the markdown source: pure functions of the text and selection
   insert.ts              insertMarkdown, for either editor
+  dock.ts                the row of buttons above a phone's keyboard, for either editor
+  caret.ts, reveal.ts    the line one writes in, kept in sight
   roving.ts              a toolbar as one stop of the Tab key
   files.ts               files pasted, dropped and chosen, and placeFile, for either editor
   text.ts                two texts compared, and two edits of one merged: pure functions
@@ -408,7 +414,6 @@ sinter/
     read.ts, write.ts    a block from markdown, and to markdown
     commands.ts          the buttons, keys and typing rules
     address.ts           the addresses a link takes
-    reveal.ts            the line one writes in, kept in sight
     paste.ts             pasted text that is markdown
     waiting.ts           the places of files on their way
   index.ts               the entry: the commands, insertMarkdown and placeFile
