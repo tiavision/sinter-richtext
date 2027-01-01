@@ -178,9 +178,9 @@ export class MarkdownText {
 
   /** The markdown of `content`, a part of this text that is copied: a block that is whole as it was written. */
   copy(content: Fragment): string {
-    const [saved, origins] = [this.#saved, new Map(this.#origins)];
+    const [saved, origins, known] = [this.#saved, new Map(this.#origins), this.#known];
     const { text } = this.#write(this.schema.nodes.doc!.create(null, content));
-    [this.#saved, this.#origins] = [saved, origins];
+    [this.#saved, this.#origins, this.#known] = [saved, origins, known];
     return text.replace(/\s+$/, '');
   }
 

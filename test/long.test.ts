@@ -69,3 +69,15 @@ test('blocks that would run into each other are kept apart, also after other edi
   doc = EditorState.create({ doc }).tr.delete(at, at + doc.child(1).nodeSize).doc;
   expect(save()).toBe('* a\n\n- c\n\nd!\n');
 });
+
+test('a letter typed after a part was copied reads a few blocks too', () => {
+  const t = new MarkdownText(s);
+  let doc = type(t.open(LONG), 'paragraph 200', 'x');
+  const value = t.save(doc);
+  expect(t.copy(doc.slice(0, doc.child(0).nodeSize).content)).toBe('This is paragraph 0, with **words** in it.');
+  expect(t.save(doc)).toBe(value);
+  read = 0;
+  doc = type(doc, 'paragraph 200x', 'y');
+  expect(t.save(doc)).toBe(value.replace('200x', '200xy'));
+  expect(read).toBeLessThan(1500);
+});
