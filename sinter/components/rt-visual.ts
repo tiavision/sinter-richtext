@@ -294,9 +294,15 @@ export class RtVisual extends RtVisualComponent {
     this.#name();
   }
 
+  /** what #name was last told */
+  #named: unknown[] | undefined;
+
   /** The words the script writes: the boxes of tasks, and the heading of a block shown as its markdown. */
   #name() {
-    const { text } = this.props;
+    const { text, languages, disabled } = this.props, now = [text, languages, disabled];
+    // (what is drawn later takes them as they are then)
+    if (this.#named?.every((x, i) => x === now[i])) return;
+    this.#named = now;
     for (const box of this.refs.host.querySelectorAll('.box')) box.setAttribute('aria-label', text?.done ?? 'Done');
     this.#nameTables();
     for (const el of this.refs.host.querySelectorAll<HTMLSelectElement>('.language')) this.#languages(el, el.dataset.rtInfo ?? '');

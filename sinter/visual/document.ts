@@ -20,7 +20,7 @@ const DEFAULT: Style = { bullet: '-', ordered: '.', italic: '*' };
 /** Whether a block of quotes or lists has a definition in it, which its tokens do not show: a link to it, put before, is one. */
 const defines = (text: string): boolean => [...text.matchAll(/\[([^\]]+)\]:/g)].some((m) => {
   const alone = `[${m[1]}]\n\n`;
-  return shapes(alone)[0] !== shapes(alone + text)[0];
+  return shapes(tokenize(alone))[0] !== shapes(tokenize(alone + text))[0];
 });
 
 /**
@@ -28,19 +28,25 @@ const defines = (text: string): boolean => [...text.matchAll(/\[([^\]]+)\]:/g)].
  * divider and a heading.
  */
 const FRONT = /^---[ \t]*\r?\n(?=[\w"'][^:\r\n]*:(?:[ \t]|\r?\n))(?:(?:[\w"'][^:\r\n]*:(?:[ \t][^\r\n]*)?|[ \t][^\r\n]*|-[ \t][^\r\n]*|#[^\r\n]*|)\r?\n)*?---[ \t]*(?=\r?\n|$)/;
-/** The tokens of a whole text, each at its line, without what stands before it, and how many lines that has. */
-function read(source: string): { tokens: ReturnType<typeof tokenize>; front: number } {
-  const before = FRONT.exec(source)?.[0];
+/** What stands before a text; '' for nothing. */
+const frontOf = (source: string): string => FRONT.exec(source)?.[0] ?? '';
+type Tokens = ReturnType<typeof tokenize>;
+/**
+ * The tokens of a whole text, each at its line, without what stands before it, and how many lines that has. A passage that
+ * is not its `start` has nothing before it.
+ */
+function read(source: string, start = true): { tokens: Tokens; front: number } {
+  const before = start && frontOf(source);
   if (!before) return { tokens: tokenize(source), front: 0 };
   const front = before.split('\n').length;
   return { tokens: tokenize('\n'.repeat(front - 1) + source.slice(before.length)), front };
 }
 
-/** The top-level blocks of `source`, and what follows the last. */
-export function split(source: string): { pieces: Piece[]; tail: string } {
+/** The top-level blocks of `source`, what follows the last, and the tokens they are from. */
+export function split(source: string, start = true): { pieces: Piece[]; tail: string; tokens: Tokens } {
   const lines = source.split('\n');
   const ranges: Array<[number, number, boolean]> = [];
-  const { tokens: own, front } = read(source);
+  const { tokens: own, front } = read(source, start);
   if (own.length && !own[0]!.lines) throw new Error('sinter-richtext: <rt-visual> needs a newer @tiaforge-ui/sinter-markdown, whose parser gives the lines of each block');
   const blank = (i: number) => !lines[i]!.trim();
   let at = front;
@@ -70,13 +76,12 @@ export function split(source: string): { pieces: Piece[]; tail: string } {
     last = to;
   }
   const left = lines.slice(last);
-  return { pieces, tail: pieces.length ? left.map((l) => '\n' + l).join('') : source };
+  return { pieces, tail: pieces.length ? left.map((l) => '\n' + l).join('') : source, tokens: own };
 }
 
-/** The tokens of each top-level block, as they are in the whole text. */
-function shapes(source: string): string[] {
+/** What each top-level block says, from the tokens of the whole text. */
+function shapes(tokens: Tokens): string[] {
   const out: string[] = [];
-  const { tokens } = read(source);
   for (let i = 0; i < tokens.length;) {
     let end = i + 1;
     while (end < tokens.length && !tokens[end]!.lines) end++;
@@ -86,6 +91,25 @@ function shapes(source: string): string[] {
   return out;
 }
 
+/** A block as it is written: its markdown, and the blank lines before it. */
+type Written = Pick<Piece, 'gap' | 'text'>;
+
+/** The blocks of a node's markdown on its own, kept as long as that is the same. */
+const alone = (n: Node, text: string): Piece[] => {
+  const was = pieces.get(n);
+  if (was?.text === text) return was.all;
+  const all = split(text).pieces;
+  pieces.set(n, { text, all });
+  return all;
+};
+const pieces = new WeakMap<Node, { text: string; all: Piece[] }>();
+
+/** The link definitions in a block shown as its markdown. */
+const definitionsOf = (n: Node): string[] => {
+  const text = n.textContent;
+  return /^ {0,3}\[[^\]]+\]:/m.test(text) ? alone(n, text).filter((x) => x.definition).map((x) => x.text) : [];
+};
+
 export class MarkdownText {
   readonly schema: Schema;
   #origins = new Map<number, Origin>();
@@ -94,6 +118,10 @@ export class MarkdownText {
   #crlf = false;
   /** the document last read or written: its markdown, and that of each block ('' for one that markdown cannot say) */
   #saved: { doc: Node; text: string; blocks: string[] | null } | null = null;
+  /** the blocks of a text that is known to be read as just these: only where another differs does it have to be read again */
+  #known: { blocks: readonly Written[]; front: string } | null = null;
+  /** the blocks as last read, by their markdown and what they say in the whole text */
+  #read = new Map<string, Node>();
 
   constructor(schema: Schema) {
     this.schema = schema;
@@ -102,26 +130,30 @@ export class MarkdownText {
   /** The document of `source`. */
   open(source: string): Node {
     this.#crlf = /\r\n/.test(source) && !/(?:^|[^\r])\n/.test(source);
-    const { pieces, tail } = split(source.replace(/\r\n?/g, '\n'));
+    const text = source.replace(/\r\n?/g, '\n'), { pieces, tail, tokens } = split(text);
     this.#tail = tail;
-    const whole = shapes(source);
+    this.#known = { blocks: pieces, front: frontOf(text) };
+    const whole = shapes(tokens), read = new Map<string, Node>();
     const nodes: Node[] = [];
     let k = 0, after = 0;
     for (const p of pieces) {
       const id = this.#next++;
-      const n = this.#read(p, p.definition ? null : whole[k++]!);
+      const says = p.definition ? null : whole[k++]!, key = `${says}\0${p.text}`;
+      const n = read.get(key) ?? this.#read.get(key) ?? this.#node(p, says);
+      read.set(key, n);
       const node = n.type.create({ ...n.attrs, origin: id }, n.content);
       this.#origins.set(id, { ...p, node, after, apart: n.type.name === 'table' && mend(p.text) !== null });
       nodes.push(node);
       after = id;
     }
+    this.#read = read;
     const doc = this.schema.nodes.doc!.create(null, nodes.length ? nodes : [this.schema.nodes.paragraph!.create()]);
     this.#saved = { doc, text: source, blocks: pieces.length ? pieces.map((p) => p.text) : [''] };
     return doc;
   }
 
   /** A block as it looks, when it would come back as it is; else its markdown. */
-  #read(p: Piece, whole: string | null): Node {
+  #node(p: Piece, whole: string | null): Node {
     const s = this.schema;
     if (whole !== null && !defines(p.text)) {
       try {
@@ -145,31 +177,33 @@ export class MarkdownText {
   }
 
   #write(doc: Node): { doc: Node; text: string; blocks: string[] } {
-    const nodes: Node[] = [];
-    doc.forEach((n) => { nodes.push(n); });
-    const definitions = nodes.filter((n) => n.type.name === 'markdown').map((n) => n.textContent).filter((t) => /^ {0,3}\[[^\]]+\]:/m.test(t)).flatMap((t) => split(t).pieces.filter((x) => x.definition).map((x) => x.text)).join('\n\n');
+    const nodes = doc.children;
+    const definitions = nodes.filter((n) => n.type.name === 'markdown').flatMap(definitionsOf).join('\n\n');
     const from = (n: Node) => this.#origins.get(n.attrs.origin as number);
-    interface Out { gap: string; text: string; node: Node; anew: boolean; style: Style }
-    const out: Out[] = [];
+    const styleFor = (n: Node) => { const o = from(n); return o ? styleOf(o.text) : DEFAULT; };
+    interface Out extends Written { node: Node; anew: boolean }
+    const out: Out[] = [], of: Array<Out | undefined> = [];
     let before = 0;
-    for (const n of nodes) {
-      const o = from(n), style = o ? styleOf(o.text) : DEFAULT;
+    for (const [i, n] of nodes.entries()) {
+      const o = from(n);
       const kept = !!o && !o.apart && n.eq(o.node);
-      const text = kept ? o.text : writeBlock(n, { style, definitions });
+      const text = kept ? o.text : writeBlock(n, { style: styleFor(n), definitions });
       if (!text) continue;
       // the blank lines that were between the two, where both are still neighbors
-      out.push({ gap: o && o.after === before ? o.gap : out.length ? '\n\n' : '', text, node: n, anew: !kept, style });
+      of[i] = { gap: o && o.after === before ? o.gap : out.length ? '\n\n' : '', text, node: n, anew: !kept };
+      out.push(of[i]);
       before = (n.attrs.origin as number | null) ?? -1;
     }
-    const write = (p: Out, style = p.style) => { p.text = writeBlock(p.node, { style, definitions }); p.anew = true; };
+    const write = (p: Out, style = styleFor(p.node)) => { p.text = writeBlock(p.node, { style, definitions }); p.anew = true; };
     // two lists of a kind in a row would be one: the second gets another marker
     const markOf = (p: Out | undefined, end: boolean): string => {
       if (!p || !(isList(p.node) || p.node.type.name === 'markdown')) return '';
-      return /^ {0,3}(?:([-*+])|\d+([.)]))(?=\s|$)/.exec(split(p.text).pieces.at(end ? -1 : 0)?.text ?? '')?.slice(1).join('') ?? '';
+      return /^ {0,3}(?:([-*+])|\d+([.)]))(?=\s|$)/.exec(alone(p.node, p.text).at(end ? -1 : 0)?.text ?? '')?.slice(1).join('') ?? '';
     };
     const turned = (p: Out, taken: string[]) => {
       const free = (all: string[], own: string) => (taken.includes(own) ? all.find((m) => !taken.includes(m)) ?? own : own);
-      write(p, { ...p.style, bullet: free(['-', '*', '+'], p.style.bullet) as Style['bullet'], ordered: free(['.', ')'], p.style.ordered) as Style['ordered'] });
+      const style = styleFor(p.node);
+      write(p, { ...style, bullet: free(['-', '*', '+'], style.bullet) as Style['bullet'], ordered: free(['.', ')'], style.ordered) as Style['ordered'] });
     };
     for (let i = 1; i < out.length; i++) {
       const a = out[i - 1]!, b = out[i]!;
@@ -179,15 +213,17 @@ export class MarkdownText {
       if (isList(b.node)) turned(b, [mark]);
       else if (isList(a.node)) turned(a, [mark, markOf(out[i - 2], true)]);
     }
-    const join = () => out.map((p) => p.gap + p.text).join('');
-    let text = join();
+    const join = (from = 0, to = out.length) => out.slice(from, to).map((p, i) => (i || !from ? p.gap : '') + p.text).join('');
     // the blocks have to be the ones on the screen: where two would run together, they are written anew, a blank line between
+    let text = join(), right = false;
     for (let tries = 0; tries <= out.length; tries++) {
-      const want = out.flatMap((p, i) => split(p.text).pieces.map((x) => ({ text: x.text, i })));
-      const got = split(text).pieces;
+      const [lo, hi] = this.#differs(out, text);
+      const want = out.slice(lo, hi).flatMap((p, k) => alone(p.node, p.text).map((x) => ({ text: x.text, i: lo + k })));
+      const got = lo < hi ? split(join(lo, hi), !lo).pieces : [];
       const at = want.findIndex((w, k) => got[k]?.text !== w.text);
-      if (at < 0 && got.length === want.length) break;
-      const i = at < 0 ? out.length - 1 : want[at]!.i;
+      right = at < 0 && got.length === want.length;
+      if (right) break;
+      const i = at < 0 ? hi - 1 : want[at]!.i;
       const pair = [out[i - 1], out[i], out[i + 1]].filter((p): p is Out => !!p);
       let changed = false;
       for (const p of pair) {
@@ -197,14 +233,33 @@ export class MarkdownText {
       if (!changed) break;
       text = join();
     }
-    text += out.length ? this.#tail || '' : '';
+    this.#known = right ? { blocks: out.map(({ gap, text }) => ({ gap, text })), front: frontOf(text) } : null;
+    if (out.length) text += this.#tail;
     if (this.#crlf) text = text.replace(/\n/g, '\r\n');
-    const blocks = nodes.map((n) => out.find((p) => p.node === n)?.text ?? '');
+    const blocks = nodes.map((_, i) => of[i]?.text ?? '');
     for (const p of out) {
       const o = from(p.node);
       if (o?.apart) this.#origins.set(p.node.attrs.origin as number, { ...o, text: p.text, node: p.node, apart: false });
     }
     return this.#saved = { doc, text, blocks };
+  }
+
+  /**
+   * The blocks of `out`, from one to before another, that have to be read to know that the text is read as `out` says: where
+   * it differs from the one that is known, and one block on either side. A block ends where the next begins, and what is
+   * read after that does not depend on what came before it (link definitions change no blocks).
+   */
+  #differs(out: readonly Written[], text: string): [number, number] {
+    // what stands before a text is found by looking at the whole of it
+    if (!this.#known || this.#known.front !== frontOf(text)) return [0, out.length];
+    const was = this.#known.blocks;
+    const same = (a: Written, b: Written) => a.text === b.text && a.gap === b.gap;
+    const most = Math.min(was.length, out.length);
+    let head = 0, foot = 0;
+    while (head < most && same(was[head]!, out[head]!)) head++;
+    if (head === out.length && head === was.length) return [0, 0];
+    while (foot < most - head && same(was[was.length - 1 - foot]!, out[out.length - 1 - foot]!)) foot++;
+    return [Math.max(0, head - 1), Math.min(out.length, out.length - foot + 1)];
   }
 
   /**
