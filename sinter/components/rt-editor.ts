@@ -4,6 +4,8 @@
 // the markup, emits `change` as typing does. It writes no node sinter renders: it edits the text of the
 // textarea it was handed as a ref, as a user would.
 import { RtEditorComponent } from './rt-editor.html';
+import { asIn, revealCaret } from '../caret.js';
+import { Dock } from '../dock.js';
 import { flag, Moves } from '../flag.js';
 import { choose, filesOf, sort, type RtPlaced } from '../files.js';
 import type { RtInsert } from '../insert.js';
@@ -24,6 +26,10 @@ export class RtEditor extends RtEditorComponent {
   /** the textarea as the writer last left it: a value from the page moves the cursor to its end */
   #last: TextState = { text: '', start: 0, end: 0 };
   #composing = false;
+  /** the buttons, above the keyboard for a finger */
+  #row!: Dock;
+  /** the timer that takes them away once the writer has left */
+  #left: ReturnType<typeof setTimeout> | undefined;
   /** where the writer is, as last said */
   #place = 'null';
   #drawn = '';
@@ -39,6 +45,9 @@ export class RtEditor extends RtEditorComponent {
     document.addEventListener('selectionchange', () => document.activeElement === input && this.#moved(), { signal });
     input.addEventListener('select', () => this.#moved(), { signal });
     input.addEventListener('focus', () => this.#say(), { signal });
+    this.#row = new Dock(this.root, toolbar, signal, { moved: () => this.#reveal(), changed: () => this.#dock() });
+    for (const type of ['focusin', 'focusout']) this.root.addEventListener(type, () => this.#dock(), { signal });
+    this.#dock();
     input.addEventListener('blur', () => this.#say(true), { signal });
     // the others' cursors are over the text, at whatever size it has
     const sized = new ResizeObserver(() => this.#fit());
@@ -147,12 +156,40 @@ export class RtEditor extends RtEditorComponent {
   }
 
   propsChanged() {
+    this.#dock();
     this.#keep();
     this.#draw();
   }
 
   disconnected() {
+    clearTimeout(this.#left);
     this.#stop.abort();
+  }
+
+  /** For a finger the buttons are above the keyboard while one writes, unless they are those of an editor around this one. */
+  #dock() {
+    const { toolbar, input } = this.refs, finger = this.#row.fingers && !this.props.bare;
+    if (toolbar.popover !== (finger ? 'manual' : null)) toolbar.popover = finger ? 'manual' : null;
+    clearTimeout(this.#left);
+    if (!finger) { this.#row.tell(0); return; }
+    const writes = () => !this.props.disabled && (document.activeElement === input || toolbar.contains(document.activeElement));
+    const show = (on: boolean) => {
+      if (this.#stop.signal.aborted) return;
+      if (on && !this.#row.height) this.#row.keyboard();
+      if (toolbar.matches(':popover-open') !== on) toolbar.togglePopover(on);
+      if (this.#row.tell(on ? toolbar.offsetHeight : 0) && on) requestAnimationFrame(() => this.#reveal());
+      this.#row.more();
+      if (!on) this.refs.panes.style.removeProperty('--rt-room');
+    };
+    if (writes()) show(true);
+    // a moment later: what a finger is on must not move away under it
+    else this.#left = setTimeout(() => show(writes()), 200);
+  }
+
+  /** Scrolls to the line one writes in, clear of the buttons. */
+  #reveal() {
+    const { input, bar, panes } = this.refs;
+    if (this.#row.height && document.activeElement === input && !this.#stop.signal.aborted) revealCaret(input, bar, panes, this.#row.height);
   }
 
   /** Files pasted or dropped. */
@@ -206,6 +243,7 @@ export class RtEditor extends RtEditorComponent {
     if (said === this.#place) return;
     this.#place = said;
     this.emit('cursor', place);
+    if (place) this.#reveal();
   }
 
   /** The others: the text once more, over the textarea, with their cursors in it. */
@@ -241,10 +279,7 @@ export class RtEditor extends RtEditorComponent {
   #fit() {
     if (!this.props.cursors?.length) return;
     const { others, input } = this.refs;
-    const from = getComputedStyle(input);
-    for (const p of ['font-family', 'font-size', 'font-weight', 'font-style', 'line-height', 'letter-spacing', 'word-spacing', 'tab-size', 'text-align', 'direction', 'text-indent', 'padding', 'overflow-wrap', 'word-break']) others.style.setProperty(p, from.getPropertyValue(p));
-    // without the scrollbar
-    others.style.width = `${input.clientWidth}px`;
+    asIn(input, others);
     others.style.left = `${input.clientLeft}px`;
     others.style.top = `${input.clientTop - input.scrollTop}px`;
   }
