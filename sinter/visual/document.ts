@@ -10,6 +10,9 @@ import { offsetOf, posOf } from './places.js';
 import { readBlocks, shape, Unsupported } from './read.js';
 import { isList, styleOf, writeBlock, type Style } from './write.js';
 
+/** All that is known of a text at a moment (MarkdownText.kept()). */
+export interface Kept { origins: ReadonlyMap<number, Origin>; tail: string; crlf: boolean; saved: { doc: Node; text: string; blocks: string[] | null } | null; known: { blocks: readonly Written[]; front: string } | null }
+
 /** A block of a text: its markdown, and the blank lines before it. */
 interface Piece { gap: string; text: string; /** link definitions, or what stands before the text: they make no block */ definition: boolean }
 
@@ -335,6 +338,20 @@ export class MarkdownText {
   /** The markdown of `doc` with such tables mended. */
   mended(doc: Node): string {
     return this.#write(doc).text;
+  }
+
+  /** What is known of the text now, to come back to (back()). */
+  kept(): Kept {
+    return { origins: new Map(this.#origins), tail: this.#tail, crlf: this.#crlf, saved: this.#saved, known: this.#known };
+  }
+
+  /** `doc` is the text that it was when `kept` was kept, as after an undo: written as it was then. */
+  back(kept: Kept, doc: Node): void {
+    this.#origins = new Map(kept.origins);
+    this.#tail = kept.tail;
+    this.#crlf = kept.crlf;
+    this.#saved = kept.saved && { ...kept.saved, doc };
+    this.#known = kept.known;
   }
 
   /** Whatever `doc` would be written as, it is `source` now (after update()). */

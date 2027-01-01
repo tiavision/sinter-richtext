@@ -3,7 +3,7 @@
 import { dropCursor } from 'prosemirror-dropcursor';
 import { baseKeymap, chainCommands, exitCode } from 'prosemirror-commands';
 import { gapCursor } from 'prosemirror-gapcursor';
-import { closeHistory, history, redo, redoDepth, undo, undoDepth } from 'prosemirror-history';
+import { closeHistory, history, isHistoryTransaction, redo, redoDepth, undo, undoDepth } from 'prosemirror-history';
 import { undoInputRule } from 'prosemirror-inputrules';
 import { keymap } from 'prosemirror-keymap';
 import { DOMParser, Fragment, Slice, type Node, type Schema } from 'prosemirror-model';
@@ -24,7 +24,7 @@ import type { RtLead, RtPlace } from '../sinter.types.js';
 import { mergeText } from '../text.js';
 import { address } from '../visual/address.js';
 import { afterCode, describe, endFence, formats, imageAt, insertDivider, insertNodes, languageOf, leaveCode, linkAt, linkText, linkBefore, listAt, mark, move, nameLanguage, pasteLink, plainAtStart, replaceBlocks, rules, setLink, setStyle, setWidth, sink, styleAt, toggleList, toggleQuote, tidy, unlink } from '../visual/commands.js';
-import { MarkdownText } from '../visual/document.js';
+import { MarkdownText, type Kept } from '../visual/document.js';
 import { others } from '../visual/others.js';
 import { pictureOf } from '../visual/picture.js';
 import { asSlice, fromMarkdown, isMarkdown, saysNothing, wordLists } from '../visual/paste.js';
@@ -45,6 +45,12 @@ export class RtVisual extends RtVisualComponent {
   #allow = '';
   /** a value that came while a word was being composed, or while the markdown was shown */
   #late = false;
+  /** the markdown while the writer edits it there: with what others wrote alone, and with both as last seen */
+  #written: { theirs: string; all: string } | null = null;
+  /** the texts before and after what was written in the markdown, which an undo or a redo leads to again */
+  #marks: Array<{ doc: Node; value: string; kept: Kept }> = [];
+  /** the last undo in the markdown was of something done in the text */
+  #crossed = false;
   /** the others as last drawn, and the text they were drawn in */
   #drawn: unknown[] = [];
   #moves = new Moves();
@@ -115,7 +121,9 @@ export class RtVisual extends RtVisualComponent {
           if (this.state.merged && !this.#pasting) this.state.merged = false;
           if (this.state.refused) this.state.refused = '';
           this.#quiet = !imageAt(this.#view.state);
-          this.#send();
+          const mark = isHistoryTransaction(tr) && this.#marks.find((m) => m.doc.eq(this.#view.state.doc));
+          if (mark) this.#text.back(mark.kept, this.#view.state.doc);
+          this.#send(mark ? mark.value : undefined);
         } else if (tr.selectionSet && !tr.docChanged) this.#quiet = false;
         this.#waits();
         this.#follow();
@@ -216,12 +224,25 @@ export class RtVisual extends RtVisualComponent {
       if (e.target === this.root) return;
       e.stopPropagation();
       const text = (e as CustomEvent<unknown>).detail;
-      if (typeof text === 'string') { this.emit('change', text); return; }
+      if (typeof text === 'string') {
+        this.#written = { theirs: this.#written?.theirs ?? this.props.value, all: text };
+        this.#crossed = false;
+        this.emit('change', text);
+        return;
+      }
       const el = e.target as HTMLSelectElement;
       if (el.dataset.rtCommand !== 'style') return;
       if (this.#source) this.#order(el.value === 'p' ? 'paragraph' : el.value === 'code' ? 'codeBlock' : toHeading(+el.value));
       else this.#hold(el, () => this.#run(setStyle(this.#schema, el.value)));
     }, { signal });
+    // an undo in the markdown goes on to what was done in the text
+    this.root.addEventListener('keydown', (e) => {
+      if (e.target !== this.#input || e.isComposing || e.altKey || !(MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)) return;
+      const key = e.key.toLowerCase(), step = key === 'z' ? (e.shiftKey ? 'redo' : 'undo') : key === 'y' && !e.shiftKey && !MAC ? 'redo' : undefined;
+      if (!step || !this.#cross(step)) return;
+      e.preventDefault();
+      e.stopPropagation();
+    }, { signal, capture: true });
     // the line of the markdown the writer is in
     this.root.addEventListener('cursor', (e) => {
       if (e.target === this.root || !this.#source) return;
@@ -279,6 +300,9 @@ export class RtVisual extends RtVisualComponent {
   }
 
   propsChanged() {
+    const now = this.#written, { value } = this.props;
+    // what somebody else wrote meanwhile is not the writer's to undo
+    if (now && value !== now.all) this.#written = { theirs: mergeText(now.all, now.theirs, value).text, all: value };
     const allow = JSON.stringify([this.props.allow, this.props.levels]);
     if (allow !== this.#allow) {
       this.#allow = allow;
@@ -346,6 +370,8 @@ export class RtVisual extends RtVisualComponent {
   #fresh(value: string): EditorState {
     this.#text = new MarkdownText(schemaFor(this.props.allow, this.props.levels));
     this.#value = value;
+    this.#written = null;
+    this.#marks = [];
     const s = this.#schema;
     const li = s.nodes.list_item;
     const newLine: Command = (state, dispatch) => {
@@ -402,21 +428,60 @@ export class RtVisual extends RtVisualComponent {
   /** The value set from outside, into the text on the screen: the blocks that differ, and nothing to undo. */
   #take() {
     if (this.#mode === 'markdown' || this.#view.composing) { this.#late = true; return; }
+    this.#bring();
+  }
+
+  /** What the markdown is by now, into the text: what the writer changed there is one step to undo, and what others did is none. */
+  #bring() {
     this.#late = false;
-    const { value } = this.props;
+    const { value } = this.props, own = this.#written;
+    this.#written = null;
     if (value === this.#value) return;
-    this.#value = value;
-    const { state } = this.#view;
-    const tr = state.tr;
-    this.#text.update(tr, value);
-    if (tr.docChanged) stay(tr, state.selection);
-    // a format chosen for what is typed next stays chosen
-    if (tr.docChanged) this.#view.dispatch(tr.setStoredMarks(state.storedMarks).setMeta('value', true).setMeta('addToHistory', false));
-    this.#text.is(this.#view.state.doc, value);
+    if (own && own.theirs !== value) {
+      if (own.theirs !== this.#value) this.#become(own.theirs);
+      const before = this.#mark();
+      if (this.#become(value, true)) this.#marks = [...this.#marks, before, this.#mark()].slice(-20);
+    } else this.#become(value);
     this.#follow();
     clearTimeout(this.#mend);
     // two who changed a table at once: one of them puts it right, whoever comes first
     if (this.#text.apart && !this.props.disabled) this.#mend = setTimeout(() => this.#send(this.#text.mended(this.#view.state.doc)), 400 + Math.random() * 2000);
+  }
+
+  /** The text becomes `value`; whether that changed what is on the screen. */
+  #become(value: string, own = false): boolean {
+    this.#value = value;
+    const { state } = this.#view;
+    const tr = state.tr;
+    this.#text.update(tr, value);
+    const { docChanged } = tr;
+    if (docChanged) {
+      stay(tr, state.selection);
+      // a format chosen for what is typed next stays chosen
+      tr.setStoredMarks(state.storedMarks).setMeta('value', true);
+      this.#view.dispatch(own ? closeHistory(tr) : tr.setMeta('addToHistory', false));
+      // (what is typed next is a step of its own)
+      if (own) this.#view.dispatch(closeHistory(this.#view.state.tr));
+    }
+    this.#text.is(this.#view.state.doc, value);
+    // what somebody else wrote, or what only the markdown shows, is in none of the texts before
+    if (!own || !docChanged) this.#marks = [];
+    return docChanged;
+  }
+
+  #mark() {
+    return { doc: this.#view.state.doc, value: this.#value, kept: this.#text.kept() };
+  }
+
+  /** Undoes, over the markdown, what was done in the text before, once nothing the writer did in the markdown is left; or does it again. */
+  #cross(step: 'undo' | 'redo'): boolean {
+    const { value, disabled } = this.props;
+    if (disabled || !this.#source || (this.#written && this.#written.theirs !== value) || (step === 'redo' && !this.#crossed)) return false;
+    if (!(step === 'undo' ? undoDepth : redoDepth)(this.#view.state)) return false;
+    this.#bring();
+    STEPS[step]!(this.#view.state, this.#view.dispatch, this.#view);
+    this.#crossed = true;
+    return true;
   }
 
   /** The others, where they are in the text. */
@@ -531,6 +596,7 @@ export class RtVisual extends RtVisualComponent {
     const wanted = /^h([1-6])$/.exec(name)?.[1] ?? (name === 'heading' ? '2' : undefined);
     if (name === 'insert') { this.#openInsert(); return; }
     if (this.#source) {
+      if ((name === 'undo' || name === 'redo') && this.#cross(name)) { this.#back(); return; }
       if (name === 'table') this.#newTable();
       else this.#order(wanted ? `h${levelOf(s, Number(wanted))}` : name);
       return;

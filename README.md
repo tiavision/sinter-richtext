@@ -85,7 +85,7 @@ step that cannot be done now has `aria-disabled`.
 | Ctrl/⌘+B, I, E, K | Bold, italic, code, a link |
 | Ctrl/⌘+Shift+X, 7, 8, 9 | Strikethrough, a numbered list, a bulleted one, a task list |
 | Ctrl/⌘+Alt+1 to 6, and 0 | A heading of that level, and text again (also Ctrl+Shift, but on a Mac) |
-| Ctrl/⌘+Z, Shift+Z or Y | Undo, redo |
+| Ctrl/⌘+Z, Shift+Z or Y | Undo, redo, also of what was done in the other view: all that was written in the markdown is one step in the text |
 | Alt+↑, ↓ | Move the line or the item |
 | Enter, Tab, Shift+Tab | In a list: the next item, further in, further out; Tab does not leave a list or a table |
 | Escape, then Tab | Out of the editor from anywhere |

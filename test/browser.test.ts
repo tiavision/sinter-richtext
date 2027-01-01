@@ -1494,6 +1494,90 @@ test('visual: what is copied is markdown where there are no formats, but a part 
   await check();
 });
 
+const UNDO = `${MOD}+z`, REDO = `${MOD}+Shift+z`;
+test('visual: an undo takes back what was written in the markdown, to the character, and goes on before it', async () => {
+  const { page: p, check } = await open('visual.html');
+  const AREA = '#post textarea';
+  await p.waitForSelector(`${TEXT} h1`);
+  await put(p, 'Lancashire');
+  await p.keyboard.type('!');
+  const first = POST.replace('Lancashire', 'Lancashire!');
+  await p.click('#post .switch');
+  await p.waitForSelector(AREA);
+  // what would be written in another way comes back as it was
+  const second = first.replace('__chips__', 'peas').replace('|---|---|', '|:--|---|').replace('# Fish', 'Intro\n\n\n# Fish').trimEnd();
+  await p.fill(AREA, second);
+  await p.click('#post .switch');
+  await p.waitForSelector(`${TEXT} h1`);
+  expect(await draft(p)).toBe(second);
+  await p.waitForFunction((s) => document.querySelector(s) === document.activeElement, TEXT);
+  await put(p, 'Lancashire!');
+  await p.keyboard.type('?');
+  const third = second.replace('Lancashire!', 'Lancashire!?');
+  expect(await draft(p)).toBe(third);
+  for (const text of [second, first, POST]) { await p.keyboard.press(UNDO); expect(await draft(p)).toBe(text); }
+  for (const text of [first, second, third]) { await p.keyboard.press(REDO); expect(await draft(p)).toBe(text); }
+  await check();
+});
+
+test('visual: an undo in the markdown goes on to what was done in the text', async () => {
+  const { page: p, check } = await open('visual.html');
+  const AREA = '#post textarea';
+  await p.waitForSelector(`${TEXT} h1`);
+  await put(p, 'Lancashire');
+  await p.keyboard.type('!');
+  const first = POST.replace('Lancashire', 'Lancashire!');
+  await p.click('#post .switch');
+  await p.waitForSelector(AREA);
+  await p.waitForFunction((s) => document.querySelector(s) === document.activeElement, AREA);
+  await p.$eval(AREA, (t) => (t as HTMLTextAreaElement).setSelectionRange(0, 0));
+  await p.keyboard.type('x');
+  expect(await draft(p)).toBe('x' + first);
+  await p.keyboard.press(UNDO);
+  expect(await draft(p)).toBe(first);
+  await p.keyboard.press(REDO);
+  expect(await draft(p)).toBe('x' + first);
+  await p.keyboard.press(UNDO);
+  await p.keyboard.press(UNDO);
+  expect(await draft(p)).toBe(POST);
+  expect(await value(p, AREA)).toBe(POST);
+  await p.keyboard.press(REDO);
+  expect(await draft(p)).toBe(first);
+  // by the button too
+  await p.click('#post [data-rt-command=undo]');
+  expect(await draft(p)).toBe(POST);
+  expect(await p.evaluate(() => document.activeElement?.tagName)).toBe('TEXTAREA');
+  await p.click('#post .switch');
+  await p.waitForSelector(`${TEXT} h1`);
+  expect(await draft(p)).toBe(POST);
+  await check();
+});
+
+test('visual: what somebody else wrote while one was in the markdown is not undone', async () => {
+  const { page: p, check } = await open('visual.html');
+  const AREA = '#post textarea', theirs = POST.replace('A *short*', 'Here is a *short*');
+  await p.waitForSelector(`${TEXT} h1`);
+  await p.click('#post .switch');
+  await p.waitForSelector(AREA);
+  await p.fill(AREA, POST.replace('Lancashire', 'Lancashire!'));
+  await press(p, '#other');
+  await p.waitForFunction(() => document.querySelector<HTMLTextAreaElement>('#post textarea')!.value.includes('Here is'));
+  await p.$eval(AREA, (t) => { const e = t as HTMLTextAreaElement; e.focus(); const at = e.value.indexOf('London') + 6; e.setSelectionRange(at, at); });
+  await p.keyboard.type('?');
+  const both = theirs.replace('Lancashire', 'Lancashire!').replace('London', 'London?');
+  expect(await draft(p)).toBe(both);
+  await p.click('#post .switch');
+  await p.waitForFunction((s) => document.querySelector(s) === document.activeElement, TEXT);
+  expect(await draft(p)).toBe(both);
+  await p.keyboard.press(UNDO);
+  expect(await draft(p)).toBe(theirs);
+  await p.keyboard.press(UNDO); // nothing more
+  expect(await draft(p)).toBe(theirs);
+  await p.keyboard.press(REDO);
+  expect(await draft(p)).toBe(both);
+  await check();
+});
+
 test('phone: from one editor to the next the page knows of the buttons', async () => {
   const { page: p, check } = await open('visual.html', true);
   const dock = () => p.evaluate(() => document.documentElement.style.getPropertyValue('--rt-dock'));
