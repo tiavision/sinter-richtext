@@ -161,7 +161,8 @@ export const lead = (pages: Page[]) => (href: string): RtLead | null => {
 ### On a phone
 
 With a finger (`pointer: coarse`) the toolbar is there while one writes: one row above the keyboard, which scrolls sideways. It
-begins with what is for the place one is in: the steps of a list, or a table's menus. The link's fields come in its place.
+begins with what is for the place one is in: the steps of a list, or a table's menus. Then come "+", the lists, the link, bold and italic, and
+what is needed less after them; an edge that fades says that there is more. Buttons of the app's own (`toolbar`) keep their order. The link's fields come in its place.
 The text is as high as it is long, without a box of its own to scroll.
 
 The line one writes in is kept clear of the toolbar and the keyboard, and on a computer of a toolbar the app made
