@@ -359,6 +359,8 @@ function escape(text: string, way: Way, before: string, after: string, link: boo
         // [[A page]] is a link by title where an app has them, and text everywhere else
         const title = !link && !way.full ? /^\[\[[^[\]\n]+\]\](?![([])/.exec(text.slice(i)) : null;
         if (title) { out += title[0]; i += title[0].length - 1; continue; }
+        // [!NOTE] at the start of a quote makes a callout of it, where a page has them
+        if (!link && !way.full && !line.trim() && /^\[![A-Za-z][\w-]*\](?![([:])/.test(all.slice(i))) break;
         esc = way.full || link || !line.trim() || /^\[[^\]]*\](?:[([:]|$)/.test(all.slice(i)) || prev === '!';
         break;
       }

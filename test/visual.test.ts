@@ -87,6 +87,32 @@ describe('what nobody touched', () => {
     expect(typed(PAGE, 5, '!')).toBe(PAGE.replace('quoted\n> - in it', 'quoted!\n>\n> - in it').replace('>\n> - in it', '>\n> - in it'));
   });
 
+  test('of a callout: its first line stays one', () => {
+    expect(typed('> [!NOTE]\n> careful\n', 0, '!')).toBe('> [!NOTE]\n> careful!\n');
+    expect(typed('> [!tip]- A title\n> text\n', 0, '!')).toBe('> [!tip]- A title\n> text!\n');
+    // a link's text, and a definition's name, are still told from it
+    expect(typed('> \\[!a](b) c\n', 0, '!')).toBe('> \\[!a](b) c!\n');
+    expect(typed('\\[!a] c\n\n[!a]: /x\n', 0, '!')).toBe('\\[!a\\] c!\n\n[!a]: /x\n');
+  });
+
+  test('what stands before the text, as YAML, is its markdown, and stays as it is written', () => {
+    const front = '---\ntitle: My post\ntags:\n  - a\n- b\n# a note\n\ndate: 2027-01-01\n---\n', page = `${front}\n# Head\n\ntext\n`;
+    const open = (source: string) => types(new MarkdownText(s).open(source));
+    expect(open(page)).toEqual(['markdown', 'heading', 'paragraph']);
+    expect(open(front)).toEqual(['markdown']);
+    expect(open('---\na: b\n---\ntext')).toEqual(['markdown', 'paragraph']);
+    expect(typed(page, 0, ' ')).toBe(page);
+    expect(typed(page, 2, '!')).toBe(page.replace('text', 'text!'));
+    expect(typed(page.replace(/\n/g, '\r\n'), 2, '!')).toBe(page.replace('text', 'text!').replace(/\n/g, '\r\n'));
+    const t = new MarkdownText(s), doc = t.open(page);
+    expect(t.save(EditorState.create({ doc }).tr.insertText('Our', 12, 14).doc)).toBe(page.replace('My', 'Our'));
+    // dividers, and no more
+    for (const other of ['---\n\na: b\n\n---\n', '---\n\ntext\n\n---\n', 'x\n\n---\na: b\n---\n', '---\na: b\n\nsome text\n\n---\n']) {
+      expect(open(other)).not.toContain('markdown');
+      expect(new MarkdownText(s).open(other).childCount).toBeGreaterThan(1);
+    }
+  });
+
   test('of a file: one edit changes that block alone', () => {
     for (const f of FILES) {
       const source = readFileSync(f, 'utf8');

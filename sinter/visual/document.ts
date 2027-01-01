@@ -11,7 +11,7 @@ import { readBlocks, shape, Unsupported } from './read.js';
 import { isList, styleOf, writeBlock, type Style } from './write.js';
 
 /** A block of a text: its markdown, and the blank lines before it. */
-interface Piece { gap: string; text: string; /** link definitions, which make no block */ definition: boolean }
+interface Piece { gap: string; text: string; /** link definitions, or what stands before the text: they make no block */ definition: boolean }
 
 /** An opened text's block, by its node's `origin`. */
 interface Origin extends Piece { node: Node; /** the origin of the block before it, 0 for the first */ after: number; /** a table that came apart, shown mended: written so with the next edit */ apart: boolean }
@@ -23,14 +23,28 @@ const defines = (text: string): boolean => [...text.matchAll(/\[([^\]]+)\]:/g)].
   return shapes(alone)[0] !== shapes(alone + text)[0];
 });
 
+/**
+ * What a file says of itself before its text begins: `key: value` lines between two `---`, as YAML. To markdown it would be a
+ * divider and a heading.
+ */
+const FRONT = /^---[ \t]*\r?\n(?=[\w"'][^:\r\n]*:(?:[ \t]|\r?\n))(?:(?:[\w"'][^:\r\n]*:(?:[ \t][^\r\n]*)?|[ \t][^\r\n]*|-[ \t][^\r\n]*|#[^\r\n]*|)\r?\n)*?---[ \t]*(?=\r?\n|$)/;
+/** The tokens of a whole text, each at its line, without what stands before it, and how many lines that has. */
+function read(source: string): { tokens: ReturnType<typeof tokenize>; front: number } {
+  const before = FRONT.exec(source)?.[0];
+  if (!before) return { tokens: tokenize(source), front: 0 };
+  const front = before.split('\n').length;
+  return { tokens: tokenize('\n'.repeat(front - 1) + source.slice(before.length)), front };
+}
+
 /** The top-level blocks of `source`, and what follows the last. */
 export function split(source: string): { pieces: Piece[]; tail: string } {
   const lines = source.split('\n');
   const ranges: Array<[number, number, boolean]> = [];
-  const own = tokenize(source);
+  const { tokens: own, front } = read(source);
   if (own.length && !own[0]!.lines) throw new Error('sinter-richtext: <rt-visual> needs a newer @tiaforge-ui/sinter-markdown, whose parser gives the lines of each block');
   const blank = (i: number) => !lines[i]!.trim();
-  let at = 0;
+  let at = front;
+  if (front) ranges.push([0, front, true]);
   // lines no token is from: definitions
   const rest = (end: number) => {
     while (at < end) {
@@ -62,7 +76,7 @@ export function split(source: string): { pieces: Piece[]; tail: string } {
 /** The tokens of each top-level block, as they are in the whole text. */
 function shapes(source: string): string[] {
   const out: string[] = [];
-  const tokens = tokenize(source);
+  const { tokens } = read(source);
   for (let i = 0; i < tokens.length;) {
     let end = i + 1;
     while (end < tokens.length && !tokens[end]!.lines) end++;
@@ -196,15 +210,19 @@ export class MarkdownText {
   /**
    * `value`, set from outside, as steps of `tr`, whose document is this text as it was: what differs changes, and a
    * cursor stays with the words it is in. An empty line, or a space at the end of one, that a writer has just made stays
-   * too, although `value` cannot have it.
+   * too, although `value` cannot have it; but when all of the text goes, as in a form that was sent, nothing stays.
    */
   update(tr: Transform, value: string): void {
     const { doc } = tr;
     const texts = (this.#saved?.doc === doc && this.#saved.blocks) || this.#write(doc).blocks;
     const olds = doc.children, next = this.open(value), whole = this.#saved!.blocks!;
+    if (!value.trim() && texts.some((t) => t)) {
+      tr.replaceWith(0, doc.content.size, next.content);
+      this.is(tr.doc, value);
+      return;
+    }
     const unsaid = (i: number) => !texts[i] && texts.some((t) => t);
-    // no text: the empty line there is
-    const news = !value.trim() && olds.some((_, i) => unsaid(i)) ? [] : next.children;
+    const news = next.children;
     // a block is the same when its markdown is, and it is shown the same way
     const key = (text: string | undefined, n: Node, i: number) => (text ? `${n.type.name === 'markdown'}${text}` : `\0${i}`);
     const keys = { olds: olds.map((n, i) => key(texts[i], n, i)), news: news.map((n, i) => key(whole[i], n, -1 - i)) };

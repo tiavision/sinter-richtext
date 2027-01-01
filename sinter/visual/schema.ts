@@ -13,6 +13,14 @@ const origin = { origin: { default: null } };
 
 const span = (el: HTMLElement, name: string) => Math.min(100, Math.max(1, Math.trunc(+(el.getAttribute(name) ?? 1)) || 1));
 
+/** Whether the task `li` is done: the editor's own, one that says so (Google Docs), or one with a box of a page's; null for a plain item. */
+function ticked(li: HTMLElement): boolean | null {
+  const said = li.dataset.checked ?? (li.getAttribute('role') === 'checkbox' ? li.getAttribute('aria-checked') : null);
+  if (said !== null) return said === 'true';
+  const box = li.querySelector('input[type=checkbox]');
+  return box?.closest('li') === li ? box.hasAttribute('checked') : null;
+}
+
 const nodes: Record<string, NodeSpec> = {
   doc: { content: '(block | table | markdown)+' },
   paragraph: { group: 'block', content: 'inline*', attrs: origin, parseDOM: [{ tag: 'p' }], toDOM: () => ['p', 0] },
@@ -38,7 +46,7 @@ const nodes: Record<string, NodeSpec> = {
   // `checked`: a task's box; null for a plain item. The box itself is drawn by the item's view (rt-visual.ts)
   list_item: {
     content: 'block+', defining: true, attrs: { checked: { default: null } },
-    parseDOM: [{ tag: 'li', getAttrs: (el) => ({ checked: el.dataset.checked === undefined ? null : el.dataset.checked === 'true' }) }],
+    parseDOM: [{ tag: 'li', getAttrs: (el) => ({ checked: ticked(el) }) }],
     toDOM: (n) => ['li', n.attrs.checked === null ? {} : { 'data-checked': String(n.attrs.checked) }, 0],
   },
   // a block this editor does not show as it will look: its markdown, edited as text and saved as it is
@@ -137,6 +145,7 @@ export function schemaFor(allow?: readonly RtFormat[] | null, levels?: readonly 
     if (kept.heading && levels?.length) {
       kept.heading = { ...kept.heading, levels, parseDOM: [1, 2, 3, 4, 5, 6].map((n) => ({ tag: `h${n}`, attrs: { level: nearest(levels, n) } })) };
     }
+    if (kept.list_item && !formats.includes('taskList')) kept.list_item = { ...kept.list_item, parseDOM: [{ tag: 'li' }] };
     if (!kept.table) kept.doc = { content: '(block | markdown)+' };
     if (kept.heading && !kept.image) kept.heading = { ...kept.heading, content: '(text | raw)*' };
     made.set(key, (s = new Schema({ nodes: kept, marks: pick(marks) })));

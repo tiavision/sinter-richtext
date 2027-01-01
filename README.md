@@ -203,7 +203,8 @@ one before, too. (`data-rt-command="table"` is a button for one in a toolbar of 
   leaving it changes nothing.
 - A block is shown as it looks only when writing it and reading it back gives the same. One that would not come
   back (HTML, a table in a list, a link to a definition elsewhere in the text) is shown as its markdown in a box, and edited there.
-- `[[Page]]` and `![[file]]` are saved as they are typed, for apps that give them a meaning.
+- `[[Page]]`, `![[file]]` and a callout's `> [!NOTE]` are saved as they are typed, for apps that give them a meaning.
+- YAML at the top of a file (`key: value` lines between two `---`) is shown as its markdown in a box, and saved as it is written there.
 - Marks that overlap in a way markdown cannot say lose one of them, never a letter.
 
 ### Inserting from outside

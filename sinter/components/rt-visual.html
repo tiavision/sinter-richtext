@@ -358,6 +358,7 @@
   .grid .on { background: color-mix(in srgb, var(--rt-accent, Highlight) 35%, transparent); border-color: var(--rt-accent, Highlight); }
   /* at the bottom of a phone, above its keyboard */
   .pop.sheet { inset: auto 0 var(--rt-keyboard, 0px) 0; width: auto; max-width: none; border-radius: 12px 12px 0 0; padding-bottom: calc(6px + env(safe-area-inset-bottom, 0px)); }
+  .pop.sheet { max-height: min(80vh, var(--rt-seen, 80vh)); }
   .pop.sheet .item { min-height: 44px; }
   @media (pointer: coarse), (max-width: 40rem) {
     .rt-table { margin-inline-start: 0; grid-template-columns: minmax(0, 1fr); }
@@ -396,10 +397,16 @@
     .card { inset: auto 0 calc(var(--rt-keyboard, 0px) + var(--rt-tools, 0px)) 0; width: auto; max-width: none; border-width: 1px 0 0; border-radius: 0; box-shadow: none; }
     .card :is(button, a) { min-width: 44px; min-height: 44px; }
     .says { flex-basis: 8em; max-height: 3em; }
-    .link:popover-open { padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
+    .link:popover-open { padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px)); max-height: var(--rt-seen, 100vh); overflow-y: auto; overscroll-behavior: contain; }
     .ProseMirror { max-height: none; }
     .ProseMirror li.task { padding-block: 0.3em; }
     .ProseMirror li.task > .tick { inset-inline-start: -2.75em; top: 0; padding: 0.6em 0.6em 0.6em 0; width: 44px; height: 100%; max-height: 44px; box-sizing: border-box; }
+  }
+
+  /* a phone on its side: the fields beside each other, as there is little room over the keyboard */
+  @media (pointer: coarse) and (orientation: landscape) and (max-height: 30rem) {
+    .link { grid-template-columns: repeat(auto-fit, minmax(14em, 1fr)); }
+    .link > :is(small, .group) { grid-column: 1 / -1; }
   }
 
   /* others who write here: a line in their color, their name for a moment and when pointed at */
