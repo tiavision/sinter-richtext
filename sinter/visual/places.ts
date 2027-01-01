@@ -112,9 +112,15 @@ function runsOf(block: Node, text: string): Run[] {
   return runs;
 }
 
+interface Placed { node: Node; pos: number; at: number; text: string }
+/** Those of a document, kept for the next place in it: everybody's cursor is looked for with each edit. */
+const placed = new WeakMap<Node, { source: string; markdown: (n: Node) => string; out: Placed[] }>();
+
 /** The blocks of `doc`, each with where it is in the document, and in `source`. */
-function blocks(doc: Node, source: string, markdown: (n: Node) => string) {
-  const out: Array<{ node: Node; pos: number; at: number; text: string }> = [];
+function blocks(doc: Node, source: string, markdown: (n: Node) => string): Placed[] {
+  const kept = placed.get(doc);
+  if (kept?.source === source && kept.markdown === markdown) return kept.out;
+  const out: Placed[] = [];
   let at = 0;
   doc.forEach((node, pos) => {
     const text = markdown(node);
@@ -125,6 +131,7 @@ function blocks(doc: Node, source: string, markdown: (n: Node) => string) {
     out.push({ node, pos, at: start, text });
     at = Math.min(source.length, start + text.length);
   });
+  placed.set(doc, { source, markdown, out });
   return out;
 }
 

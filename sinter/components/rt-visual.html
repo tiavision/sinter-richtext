@@ -185,7 +185,7 @@
         <template data-sn-if="busy"><p class="busy" data-sn-text="busy"></p></template>
       </div>
       <!-- temper-ignore: no label, as nobody sees or hears it; the editor above has the name -->
-      <input class="check" tabindex="-1" aria-hidden="true" autocomplete="off" data-sn-ref="check" data-sn-attr="{ value, required: required && !disabled && (chosen || mode) !== 'markdown' }">
+      <input class="check" tabindex="-1" aria-hidden="true" autocomplete="off" data-sn-ref="check" data-sn-attr="{ value: value ? 'x' : '', required: required && !disabled && (chosen || mode) !== 'markdown' }">
     </div>
     <div role="status">
       <template data-sn-if="merged && (chosen || mode) !== 'markdown'"><small data-sn-text="text?.mergedCell ?? 'A merged cell was split. Its text is in the first of its cells.'"></small></template>

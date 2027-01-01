@@ -258,26 +258,35 @@ export function cellText(slice: Slice): string | null {
 // Keeping them -----------------------------------------------------------------------------------------------------
 
 /** A column is aligned as its heading is, there is a line to write in after a table, and the cell written in is marked. */
-export const tables = (): Plugin => new Plugin({
-  appendTransaction: (all, _, state) => (all.some((t) => t.docChanged) ? kept(state) : null),
-  props: {
-    decorations: (state) => {
-      const marked: Decoration[] = [], here = cellAt(state);
-      state.doc.forEach((table, pos) => {
-        if (table.type.name !== 'table') return;
-        const at = here?.pos === pos ? here : undefined;
-        table.firstChild!.forEach((c, offset, col) => {
-          const from = pos + 2 + offset;
-          marked.push(Decoration.node(from, from + c.nodeSize, { role: 'columnheader', ...(at?.col === col ? { class: 'rt-col' } : {}) }));
-        });
-        if (!at) return;
-        const [row, own] = [cellPos(table, pos, at.row, 0), cellPos(table, pos, at.row, at.col)];
-        marked.push(Decoration.node(row, row + table.child(at.row).firstChild!.nodeSize, { class: 'rt-row' }), Decoration.node(own, own + table.child(at.row).child(at.col).nodeSize, { class: 'rt-here' }));
+export const tables = (): Plugin => {
+  /** what was last drawn, and for what: the view asks again whenever anything of it changes */
+  let last: { doc: Node; at: string; set: DecorationSet | null } | null = null;
+  const draw = (doc: Node, here: CellAt | undefined): DecorationSet | null => {
+    const marked: Decoration[] = [];
+    doc.forEach((table, pos) => {
+      if (table.type.name !== 'table') return;
+      const at = here?.pos === pos ? here : undefined;
+      table.firstChild!.forEach((c, offset, col) => {
+        const from = pos + 2 + offset;
+        marked.push(Decoration.node(from, from + c.nodeSize, { role: 'columnheader', ...(at?.col === col ? { class: 'rt-col' } : {}) }));
       });
-      return marked.length ? DecorationSet.create(state.doc, marked) : null;
+      if (!at) return;
+      const [row, own] = [cellPos(table, pos, at.row, 0), cellPos(table, pos, at.row, at.col)];
+      marked.push(Decoration.node(row, row + table.child(at.row).firstChild!.nodeSize, { class: 'rt-row' }), Decoration.node(own, own + table.child(at.row).child(at.col).nodeSize, { class: 'rt-here' }));
+    });
+    return marked.length ? DecorationSet.create(doc, marked) : null;
+  };
+  return new Plugin({
+    appendTransaction: (all, _, state) => (all.some((t) => t.docChanged) ? kept(state) : null),
+    props: {
+      decorations: (state) => {
+        const here = cellAt(state), at = here ? [here.pos, here.row, here.col].join() : '';
+        if (last?.doc !== state.doc || last.at !== at) last = { doc: state.doc, at, set: draw(state.doc, here) };
+        return last.set;
+      },
     },
-  },
-});
+  });
+};
 
 /** The state with its tables as they are kept, or null when they are. */
 export function kept(state: EditorState): Transaction | null {
