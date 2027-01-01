@@ -54,6 +54,13 @@ class Writer {
 
 describe('what somebody else writes', () => {
   const page = () => new Writer(PAGE);
+  test('nothing stays of a text that goes as a whole, as when a form was sent', () => {
+    const empty = (w: Writer) => { expect(w.state.doc.childCount).toBe(1); expect(w.state.doc.firstChild!.content.size).toBe(0); expect(w.line).toBe('|'); };
+    empty(new Writer('').type('hi there ').take(''));
+    empty(new Writer('').type('hi').run(baseKeymap.Enter!).run(baseKeymap.Enter!).take(''));
+    empty(page().take('\n'));
+    expect(new Writer('').type('hi ').take('').type('1').take('1').line).toBe('1|');
+  });
   test('elsewhere in the same paragraph leaves the cursor in its word', () => {
     expect(page().at('Some', 2).take(PAGE.replace('words', 'XXwords')).line).toBe('So|me text here, and bold XXwords.');
     expect(page().at('words', 3).take(PAGE.replace('Some', 'Here is some')).line).toBe('Here is some text here, and bold wor|ds.');

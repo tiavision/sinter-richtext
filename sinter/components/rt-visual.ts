@@ -6,7 +6,7 @@ import { gapCursor } from 'prosemirror-gapcursor';
 import { closeHistory, history, redo, redoDepth, undo, undoDepth } from 'prosemirror-history';
 import { undoInputRule } from 'prosemirror-inputrules';
 import { keymap } from 'prosemirror-keymap';
-import { Fragment, Slice, type Node, type Schema } from 'prosemirror-model';
+import { DOMParser, Fragment, Slice, type Node, type Schema } from 'prosemirror-model';
 import { liftListItem, sinkListItem, splitListItem } from 'prosemirror-schema-list';
 import { EditorState, NodeSelection, TextSelection, type Command, type Transaction } from 'prosemirror-state';
 import { handlePaste as pasteCells, tableEditing } from 'prosemirror-tables';
@@ -25,7 +25,7 @@ import { reveal } from '../visual/reveal.js';
 import { MarkdownText } from '../visual/document.js';
 import { others } from '../visual/others.js';
 import { pictureOf } from '../visual/picture.js';
-import { asSlice, fromMarkdown, isMarkdown, saysNothing } from '../visual/paste.js';
+import { asSlice, fromMarkdown, isMarkdown, saysNothing, wordLists } from '../visual/paste.js';
 import { stay } from '../visual/patch.js';
 import { readBlocks, Unsupported } from '../visual/read.js';
 import { levelOf, pasted, schemaFor } from '../visual/schema.js';
@@ -58,6 +58,8 @@ export class RtVisual extends RtVisualComponent {
   #left: ReturnType<typeof setTimeout> | undefined;
   /** the room the buttons take above the keyboard, as told to the page */
   #docked = 0;
+  /** the button of the row that is being pressed */
+  #held: HTMLElement | null = null;
   /** the card stays away: the writer is typing, or has closed it */
   #quiet = false;
   #frame = 0;
@@ -146,6 +148,7 @@ export class RtVisual extends RtVisualComponent {
         return false;
       },
       transformPastedHTML: pasted,
+      clipboardParser: this.#parser(),
       transformPasted: (slice, view) => {
         if (!this.#schema.nodes.table) return slice;
         const whole = unmerge(slice);
@@ -197,7 +200,7 @@ export class RtVisual extends RtVisualComponent {
       const el = (e.target as Element).closest<HTMLElement>('[data-rt-command], [data-rt-link], [data-rt-mode], [data-rt-handle], [data-rt-grow], [data-rt-cell], [data-rt-menu], [data-rt-action], [data-rt-size], [data-rt-card]');
       if (!el || !this.root.contains(el) || (el as HTMLButtonElement).disabled) return;
       if (el.dataset.rtMode) this.#show(el.dataset.rtMode as 'visual' | 'markdown');
-      else if (el.dataset.rtCommand && this.refs.toolbar.contains(el)) { if (el.tagName !== 'SELECT') this.#press(el.dataset.rtCommand); }
+      else if (el.dataset.rtCommand && this.refs.toolbar.contains(el)) { if (el.tagName !== 'SELECT') this.#hold(el, () => this.#press(el.dataset.rtCommand!)); }
       else if (el.dataset.rtLink === 'set') this.#set();
       else if (el.dataset.rtLink === 'remove') { this.#run(unlink); this.#closeForm(); }
       else if (el.dataset.rtLink === 'cancel') this.#closeForm();
@@ -214,7 +217,7 @@ export class RtVisual extends RtVisualComponent {
       const el = e.target as HTMLSelectElement;
       if (el.dataset.rtCommand !== 'style') return;
       if (this.#source) this.#order(el.value === 'p' ? 'paragraph' : el.value === 'code' ? 'codeBlock' : toHeading(+el.value));
-      else this.#run(setStyle(this.#schema, el.value));
+      else this.#hold(el, () => this.#run(setStyle(this.#schema, el.value)));
     }, { signal });
     // the line of the markdown the writer is in
     this.root.addEventListener('cursor', (e) => {
@@ -350,7 +353,7 @@ export class RtVisual extends RtVisualComponent {
     const fresh = EditorState.create({
       doc: this.#text.open(value),
       plugins: [
-        rules(s, !!this.props.complete),
+        rules(s, !!this.props.complete, this.#may('taskList')),
         history(),
         keymap({ Enter: linkBefore(!!this.props.complete) }),
         keymap({
@@ -553,6 +556,17 @@ export class RtVisual extends RtVisualComponent {
     return name === 'undo' ? undoDepth(state) > 0 : name === 'redo' ? redoDepth(state) > 0 : this.#command(name)(state);
   }
 
+  /** Reads what is pasted, by the formats the text may have at that time. */
+  #parser(): DOMParser {
+    const parser: Pick<DOMParser, 'parseSlice'> = {
+      parseSlice: (dom, options) => {
+        wordLists(dom as unknown as ParentNode);
+        return DOMParser.fromSchema(this.#schema).parseSlice(dom, options);
+      },
+    };
+    return parser as DOMParser;
+  }
+
   #read(markdown: string): Node[] {
     const s = this.#schema;
     try {
@@ -637,7 +651,9 @@ export class RtVisual extends RtVisualComponent {
   #keyboard() {
     const seen = globalThis.visualViewport;
     // (a page zoomed into has no more under it than before)
-    if (seen) this.root.style.setProperty('--rt-keyboard', `${Math.max(0, Math.round(innerHeight - seen.height * seen.scale - seen.offsetTop))}px`);
+    if (!seen) return;
+    this.root.style.setProperty('--rt-keyboard', `${Math.max(0, Math.round(innerHeight - seen.height * seen.scale - seen.offsetTop))}px`);
+    this.root.style.setProperty('--rt-seen', `${Math.round(seen.height * seen.scale)}px`);
   }
 
   /** a finger writes: the buttons are above the keyboard */
@@ -658,6 +674,7 @@ export class RtVisual extends RtVisualComponent {
     // over the markdown the buttons stay where they are
     const finger = this.#fingers && !text;
     const { state } = this.#view, list = text || !!listAt(state.selection.$from), table = !text && !!cellAt(state);
+    const held = this.#held, was = held?.getBoundingClientRect().left ?? 0;
     let changed = cells.hidden !== !(table && this.#small);
     cells.hidden = !(table && this.#small);
     for (const el of toolbar.querySelectorAll<HTMLElement>('[data-rt-touch]')) {
@@ -669,7 +686,7 @@ export class RtVisual extends RtVisualComponent {
     const at = () => this.#mode === 'visual' && !this.props.disabled && this.root.contains(document.activeElement);
     if (!finger) { this.#tell(0); this.#showCard(at()); return; }
     // what is for this place is at the start of the row
-    if (changed) toolbar.scrollLeft = 0;
+    if (changed) toolbar.scrollLeft = held?.checkVisibility() ? toolbar.scrollLeft + held.getBoundingClientRect().left - was : 0;
     const show = (on: boolean) => {
       if (on && !this.#docked) this.#keyboard();
       const form = !!this.state.form;
@@ -684,13 +701,25 @@ export class RtVisual extends RtVisualComponent {
     else this.#left = setTimeout(() => show(this.root.contains(document.activeElement)), 200);
   }
 
+  /** Does what a button of the row says; the button stays under the finger, whatever comes and goes beside it. */
+  #hold(button: HTMLElement, act: () => void) {
+    this.#held = button;
+    act();
+    this.#held = null;
+  }
+
   /** Tells the page how much of its end is under the buttons. */
   #tell(height: number) {
-    if (height === this.#docked) return;
+    if (height === this.#docked && (!height || docked === this)) return;
     const { style } = document.documentElement;
-    if (height) style.setProperty('--rt-dock', `${height}px`);
-    // unless another editor's have come since
-    else if (style.getPropertyValue('--rt-dock') === `${this.#docked}px`) style.removeProperty('--rt-dock');
+    if (height) {
+      style.setProperty('--rt-dock', `${height}px`);
+      docked = this;
+    } else if (docked === this) {
+      // (another editor's may have come since)
+      style.removeProperty('--rt-dock');
+      docked = null;
+    }
     this.#docked = height;
     if (height && this.#view.hasFocus()) requestAnimationFrame(() => !this.#stop.signal.aborted && this.#view.hasFocus() && this.#reveal());
   }
@@ -1141,6 +1170,8 @@ const toHeading = (n: number): TextCommand => (s) => (headingAt(s) === n ? s : h
 /** what the action of an entry of the menu to put something in begins with */
 const ENTRY = 'insert:';
 let menus = 0;
+/** the editor whose buttons are above the keyboard, and told to the page */
+let docked: RtVisual | null = null;
 
 const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 

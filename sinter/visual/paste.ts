@@ -64,3 +64,34 @@ function leveled(s: Schema, n: Node): Node {
 
 /** The blocks as a paste: the first and the last join the lines they are put between, where they can. */
 export const asSlice = (nodes: Node[]): Slice => Slice.maxOpen(Fragment.from(nodes), false);
+
+const LEVEL = /mso-list:[^;]*\blevel(\d+)/i, NUMBER = /^\s*\(?(?:(\d+)|[a-z]{1,5})[.)]/i;
+/** Word writes the items of its lists as paragraphs, each with its level and its bullet or number as text: made into lists. */
+export function wordLists(dom: ParentNode): void {
+  const levelOf = (el: Element | null) => (el?.tagName === 'P' ? +(LEVEL.exec((el as HTMLElement).dataset.rtStyle ?? '')?.[1] ?? 0) : 0);
+  /** the lists that are open, outermost first */
+  let open: HTMLElement[] = [], last: Element | null = null;
+  for (const p of dom.querySelectorAll<HTMLElement>('p[data-rt-style]')) {
+    const level = levelOf(p);
+    if (!level) continue;
+    const signs = [...p.querySelectorAll<HTMLElement>('[data-rt-style]')].filter((e) => /mso-list:\s*ignore/i.test(e.dataset.rtStyle!));
+    const number = NUMBER.exec(signs[0]?.textContent ?? '');
+    for (const e of signs) e.remove();
+    if (!last || p.previousElementSibling !== last) open = [];
+    open.length = Math.min(open.length, level);
+    const tag = number ? 'OL' : 'UL';
+    // as deep as it is, but never more than one in the item before
+    if (open.length === level && open[level - 1]!.tagName !== tag) open.pop();
+    if (open.length < level) {
+      const list = p.ownerDocument.createElement(tag);
+      if (number?.[1] && number[1] !== '1') list.setAttribute('start', number[1]);
+      const within = open.at(-1)?.lastElementChild;
+      if (within) within.append(list); else p.before(list);
+      open.push(list);
+    }
+    const item = p.ownerDocument.createElement('li');
+    open.at(-1)!.append(item);
+    item.append(p);
+    last = open[0]!;
+  }
+}

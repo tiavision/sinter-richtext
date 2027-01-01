@@ -453,6 +453,50 @@ test('visual: pasted markdown is read as such, and with Shift as it is', async (
   await check();
 });
 
+test('visual: lists pasted from Word and with boxes keep what they are', async () => {
+  const { page: p, check } = await open('visual.html');
+  await p.waitForSelector(`${TEXT} h1`);
+  const word = (sign: string, text: string, level = 1, of = 1) => `<p class=MsoListParagraph style='margin-left:36.0pt;mso-list:l${of} level${level} lfo1'><![if !supportLists]><span style='font-family:Symbol'><span style='mso-list:Ignore'>${sign}<span style='font:7.0pt "Times New Roman"'>&nbsp;&nbsp; </span></span></span><![endif]>${text}<o:p></o:p></p>`;
+  const into = async (html: string) => { await clear(p); await pasteInto(p, { 'text/html': html, 'text/plain': 'x' }); return (await draft(p))!.trimEnd(); };
+  expect(await into(`<p class=MsoNormal>Before</p>\n${word('·', 'One')}\n${word('o', 'In it', 2)}\n${word('1.', 'Number', 3)}\n${word('·', '<b>Two</b>')}\n<p class=MsoNormal>Between</p>\n${word('3.', 'Three')}\n${word('4.', 'Four')}`))
+    .toBe('Before\n\n- One\n  - In it\n    1. Number\n- **Two**\n\nBetween\n\n3. Three\n4. Four');
+  expect(await into('<ul><li><input type="checkbox" checked disabled> done</li><li><input type="checkbox"> todo<ul><li>plain</li></ul></li></ul>')).toBe('- [x] done\n- [ ] todo\n  - plain');
+  expect(await into('<ul><li role="checkbox" aria-checked="true"><p>done</p></li><li role="checkbox" aria-checked="false"><p>todo</p></li></ul>')).toBe('- [x] done\n- [ ] todo');
+  await check();
+});
+
+test('visual: a box typed at the start of a line makes a task', async () => {
+  const { page: p, check } = await open('visual.html');
+  await p.waitForSelector(`${TEXT} h1`);
+  await clear(p);
+  await p.keyboard.type('[ ] one');
+  await p.keyboard.press('Enter');
+  await p.keyboard.type('two');
+  expect((await draft(p))!.trimEnd()).toBe('- [ ] one\n- [ ] two');
+  await p.keyboard.press('Enter');
+  await p.keyboard.press('Enter');
+  await p.keyboard.type('[x] three');
+  expect((await draft(p))!.trimEnd()).toBe('- [ ] one\n- [ ] two\n- [x] three');
+  // what was typed comes back
+  await clear(p);
+  await p.keyboard.type('[ ] ');
+  await p.keyboard.press('Backspace');
+  expect(await p.textContent(TEXT)).toBe('[ ] ');
+  await check();
+});
+
+test('visual: a form that was sent leaves nothing in the editor', async () => {
+  const { page: p, check } = await open('visual.html');
+  const NOTE = '#few .ProseMirror';
+  await p.click(NOTE);
+  await p.keyboard.type('hi there ');
+  await p.click('#send');
+  await p.waitForFunction(() => document.querySelector('#sent')?.textContent === 'hi there');
+  expect(await p.$eval(NOTE, (e) => e.textContent)).toBe('');
+  expect(await p.$eval('#few .text', (e) => e.hasAttribute('data-empty'))).toBe(true);
+  await check();
+});
+
 test('visual: typed marks become formats, and Backspace gives back what was typed', async () => {
   const { page: p, check } = await open('visual.html');
   await p.waitForSelector(`${TEXT} h1`);
@@ -1291,6 +1335,71 @@ test('phone: the card is above the buttons, and the line one is in above it', as
   expect(await p.isVisible(CARD)).toBe(false);
   await p.tap('#post [data-rt-link=cancel]');
   await p.waitForSelector(CARD);
+  await check();
+});
+
+test('phone: a button of the row stays where it is when others come and go', async () => {
+  const { page: p, check } = await open('visual.html', true);
+  await p.tap(`${TEXT} p`);
+  await p.waitForSelector(DOCK);
+  await put(p, 'chips');
+  const button = `${DOCK} [data-rt-command=bulletList]`;
+  const left = () => p.$eval(button, (e) => e.getBoundingClientRect().left);
+  await p.$eval(button, (e) => e.scrollIntoView({ inline: 'center' }));
+  const before = await left();
+  await p.tap(button);
+  expect(await p.isVisible(`${DOCK} [data-rt-touch=list]`)).toBe(true);
+  expect(Math.abs(await left() - before)).toBeLessThan(2);
+  await p.tap(button);
+  expect(await p.isVisible(`${DOCK} [data-rt-touch=list]`)).toBe(false);
+  const after = await left();
+  expect(after >= 0 && after + 44 <= 400).toBe(true);
+  // another place: its own buttons are first
+  await put(p, 'Lancashire');
+  await expect.poll(() => p.$eval(DOCK, (e) => e.scrollLeft)).toBe(0);
+  await check();
+});
+
+test('phone: from one editor to the next the page knows of the buttons', async () => {
+  const { page: p, check } = await open('visual.html', true);
+  const dock = () => p.evaluate(() => document.documentElement.style.getPropertyValue('--rt-dock'));
+  const focus = (sel: string) => p.$eval(sel, (e) => (e as HTMLElement).focus());
+  await focus(TEXT);
+  await p.waitForSelector(DOCK);
+  const height = await dock();
+  expect(height).toMatch(/^\d+px$/);
+  await focus('#levels .ProseMirror');
+  await p.waitForTimeout(300); // the first one's go a moment later
+  expect(await dock()).toBe(height);
+  // there and back before they went
+  await focus(TEXT);
+  await focus('#levels .ProseMirror');
+  await focus(TEXT);
+  await p.waitForTimeout(300);
+  expect(await dock()).toBe(height);
+  await p.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await expect.poll(dock).toBe('');
+  await check();
+});
+
+test('phone: on its side the fields of a link, and a menu, are as high as what the keyboard leaves', async () => {
+  const { page: p, check } = await open('visual.html', true);
+  await p.setViewportSize({ width: 740, height: 340 });
+  // a keyboard that lies over the page, as on an iPhone
+  await p.evaluate(() => {
+    const seen = Object.assign(new EventTarget(), { height: 150, width: 740, offsetTop: 0, offsetLeft: 0, scale: 1 });
+    Object.defineProperty(window, 'visualViewport', { value: seen });
+  });
+  await put(p, 'fish');
+  await p.tap('#post .card:popover-open [data-rt-card=edit]');
+  await p.waitForSelector('#post .link:popover-open');
+  const inSight = (sel: string) => p.$eval(sel, (e) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= 150; });
+  for (const sel of ['.link', '[data-rt-link=address]', '[data-rt-link=text]', '[data-rt-link=set]']) expect(await inSight(`#post ${sel}`), sel).toBe(true);
+  await p.keyboard.press('Escape');
+  await put(p, 'Mossley');
+  await p.tap(`${DOCK} [data-rt-menu=column]`);
+  await p.waitForSelector('#post .pop:popover-open');
+  expect(await inSight('#post .pop')).toBe(true);
   await check();
 });
 

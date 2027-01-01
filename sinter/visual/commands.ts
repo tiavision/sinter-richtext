@@ -5,6 +5,7 @@ import { Fragment, Slice, type Mark, type MarkType, type Node, type NodeType, ty
 import { liftListItem, sinkListItem, wrapInList } from 'prosemirror-schema-list';
 import { AllSelection, NodeSelection, Selection, TextSelection, Plugin, type Command, type EditorState } from 'prosemirror-state';
 import { CellSelection } from 'prosemirror-tables';
+import { canJoin, findWrapping } from 'prosemirror-transform';
 import { pictureOf, sized } from './picture.js';
 import type { RtLanguage } from '../sinter.types.js';
 import { address } from './address.js';
@@ -405,16 +406,23 @@ export const pasteLink = (word: string, complete: boolean): Command => (state, d
 };
 
 /** What typing does by itself: a list from `- `, a heading from `# `, bold from `**…**`, a link from an address. */
-export function rules(s: Schema, complete: boolean): Plugin {
+export function rules(s: Schema, complete: boolean, tasks = true): Plugin {
   const { bullet_list: ul, ordered_list: ol, quote, heading, code_block: pre, list_item: li, divider } = s.nodes;
   const list: InputRule[] = [];
   if (ul) list.push(wrappingInputRule(/^\s*[-•*+]\s$/, ul));
   if (ol) list.push(wrappingInputRule(/^(\d{1,9})[.)]\s$/, ol, (m) => ({ start: +m[1]! }), (m, n) => n.childCount + (n.attrs.start as number) === +m[1]!));
-  if (li) {
-    // `[ ] ` at the start of an item: a task
+  if (li && ul && tasks) {
+    // `[ ] ` at the start of an item makes it a task, and at the start of a line an item too
     list.push(new InputRule(/^\[([ xX]?)\]\s$/, (state, m, from, to) => {
-      const at = listAt(state.selection.$from);
-      return at && at.item.firstChild === state.selection.$from.parent ? state.tr.delete(from, to).setNodeMarkup(at.itemPos, null, { ...at.item.attrs, checked: /x/i.test(m[1]!) }) : null;
+      const { $from } = state.selection, at = listAt($from), checked = /x/i.test(m[1]!);
+      if (at) return at.item.firstChild === $from.parent ? state.tr.delete(from, to).setNodeMarkup(at.itemPos, null, { ...at.item.attrs, checked }) : null;
+      if ($from.parent.type !== s.nodes.paragraph) return null;
+      const tr = state.tr.delete(from, to), range = tr.doc.resolve(from).blockRange(), wrap = range && findWrapping(range, ul);
+      if (!range || !wrap) return null;
+      tr.wrap(range, wrap).setNodeMarkup(range.start + 1, null, { checked });
+      // the next one of the list before it
+      if (tr.doc.resolve(range.start).nodeBefore?.type === ul && canJoin(tr.doc, range.start)) tr.join(range.start);
+      return tr;
     }));
   }
   if (quote) list.push(wrappingInputRule(/^\s*>\s$/, quote));
