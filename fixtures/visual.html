@@ -50,5 +50,14 @@
     <!-- what is left when two take out a column each at the same time -->
     <button id="apart" type="button" data-sn-on-click="draft = draft.replace('| --- | --- | --- |', '| --- | --- |')">Apart</button>
   </section>
+  <!-- Two passages somebody has commented on, one in the other, and a button for a comment on what is selected -->
+  <section id="marks" data-sn-state="{ draft: '# Plan\n\nWe open on **Monday** at nine.\n\n- Bring cake\n- Bring tea\n', open: '', said: '', all: true }">
+    <rt-visual data-sn-model="draft" data-sn-with="{ label: 'Plan', layout: 'split', comments: true, marks: all ? words.marked(draft, { day: '**Monday** at', all: 'open on **Monday** at nine', list: 'cake\n- Bring' }, open) : [] }"
+               data-sn-on-mark="open = $event.detail" data-sn-on-comment="said = draft.slice($event.detail.from, $event.detail.to)"></rt-visual>
+    <pre id="plan" data-sn-text="draft"></pre>
+    <output id="opened" data-sn-text="open"></output>
+    <output id="said" data-sn-text="said"></output>
+    <button id="none" type="button" data-sn-on-click="all = false">No marks</button>
+  </section>
 </body>
 </html>

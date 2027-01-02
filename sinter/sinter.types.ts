@@ -47,6 +47,14 @@ export interface RtCursor extends RtPlace {
   color: string;
 }
 
+/** A passage the app marks, such as one somebody has commented on. */
+export interface RtMark extends RtPlace {
+  /** what the event `mark` says when it is clicked */
+  id: string;
+  /** the one that is open now: it stands out from the others */
+  on?: boolean;
+}
+
 /** The words of both editors, for another language. Each has its English default, so a page gives the ones it needs. */
 export interface RtText {
   /** <rt-editor>'s tabs: "Write", "Preview" */
@@ -78,6 +86,8 @@ export interface RtText {
   outdent: string;
   moveUp: string;
   moveDown: string;
+  /** the button for a comment on what is selected (`comments`): "Comment" */
+  comment: string;
   /** the keys in the tooltips: "Ctrl", "Shift" */
   ctrl: string;
   shift: string;

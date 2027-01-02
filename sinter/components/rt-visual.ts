@@ -25,6 +25,7 @@ import { mergeText } from '../text.js';
 import { address } from '../visual/address.js';
 import { afterCode, describe, endFence, formats, imageAt, insertDivider, insertNodes, languageOf, leaveCode, linkAt, linkText, linkBefore, listAt, mark, move, nameLanguage, pasteLink, plainAtStart, replaceBlocks, rules, setLink, setStyle, setWidth, sink, styleAt, toggleList, toggleQuote, tidy, unlink } from '../visual/commands.js';
 import { MarkdownText, type Kept } from '../visual/document.js';
+import { markAt, marks } from '../visual/marks.js';
 import { others } from '../visual/others.js';
 import { pictureOf } from '../visual/picture.js';
 import { asSlice, fromMarkdown, isMarkdown, saysNothing, wordLists } from '../visual/paste.js';
@@ -53,6 +54,7 @@ export class RtVisual extends RtVisualComponent {
   #crossed = false;
   /** the others as last drawn, and the text they were drawn in */
   #drawn: unknown[] = [];
+  #marked: unknown[] = [];
   #moves = new Moves();
   /** the timer that writes a table that came apart anew */
   #mend: ReturnType<typeof setTimeout> | undefined;
@@ -148,7 +150,9 @@ export class RtVisual extends RtVisualComponent {
         drop: (view, e) => !view.dragging && this.#came(e, e.dataTransfer, view.posAtCoords({ left: e.clientX, top: e.clientY })?.pos ?? view.state.selection.from),
       },
       // a click on what is selected already changes nothing, but brings its card back
-      handleClick: () => {
+      handleClick: (view, pos, e) => {
+        const id = (e.target as Element).closest('.rt-mark') && markAt(view.state, pos);
+        if (typeof id === 'string') this.emit('mark', id);
         setTimeout(() => {
           if (this.#stop.signal.aborted) return;
           this.#quiet = false;
@@ -394,6 +398,7 @@ export class RtVisual extends RtVisualComponent {
         keymap({
           'Mod-z': undo, 'Mod-y': redo, 'Shift-Mod-z': redo,
           'Mod-b': mark(s, 'bold'), 'Mod-i': mark(s, 'italic'), 'Mod-e': mark(s, 'code'),
+          'Mod-Alt-m': () => !!this.props.comments && (this.#comment(), true),
           'Mod-k': () => !!s.marks.link && (this.#openLink(), true),
           Enter: chainCommands(breakCell, endFence, (state, d) => nameLanguage(this.props.languages)(state, d), replaceBlocks, leaveCode, ...(li ? [split] : [])),
           'Shift-Enter': chainCommands(breakCell, exitCode, newLine),
@@ -416,6 +421,7 @@ export class RtVisual extends RtVisualComponent {
         dropCursor({ color: false, class: 'rt-drop' }),
         tidy(),
         ...(s.nodes.table ? [tableEditing({ allowTableNodeSelection: true }), tables()] : []),
+        marks,
         others,
         waiting,
       ],
@@ -486,28 +492,48 @@ export class RtVisual extends RtVisualComponent {
 
   /** The others, where they are in the text. */
   #draw() {
-    const { cursors = [], value } = this.props;
+    const { cursors = [], marks: passages = [], value } = this.props;
     // positions in a text that is not on the screen yet: the ones there move along with it
     if (this.#mode === 'markdown' || value !== this.#value || this.#view.composing) return;
+    const at = (offset: number) => this.#text.posOf(this.#view.state.doc, lf(value), lf(value.slice(0, offset)).length);
+    const marked = [this.#view.state.doc, JSON.stringify(passages)];
+    if (!marked.every((x, i) => x === this.#marked[i]) && (passages.length || this.#marked.length)) {
+      this.#marked = passages.length ? marked : [];
+      this.#view.dispatch(this.#view.state.tr.setMeta(marks, passages.map((m) => ({ ...m, from: at(m.from), to: at(m.to) }))).setMeta('addToHistory', false));
+    }
     const now = [this.#view.state.doc, JSON.stringify(cursors)];
     if (now.every((x, i) => x === this.#drawn[i]) || (!cursors.length && !this.#drawn.length)) return;
     this.#drawn = cursors.length ? now : [];
     const { state } = this.#view;
-    const at = (offset: number) => this.#text.posOf(state.doc, lf(value), lf(value.slice(0, offset)).length);
     this.#view.dispatch(state.tr.setMeta(others, cursors.map((c) => ({ ...c, from: at(c.from), to: at(c.to), since: this.#moves.since(c, value) }))).setMeta('addToHistory', false));
+  }
+
+  /** Where two positions of the text are in the markdown. */
+  #placed(...both: [number, number]): RtPlace {
+    const { doc } = this.#view.state;
+    const value = lf(this.#value), crlf = value.length !== this.#value.length;
+    const [from, to] = both.map((pos) => {
+      const offset = this.#text.offsetOf(doc, value, pos);
+      return crlf ? offset + (value.slice(0, offset).match(/\n/g)?.length ?? 0) : offset;
+    });
+    return { from: from!, to: to! };
+  }
+
+  /** A comment on what is selected. */
+  #comment() {
+    const { from, to, $to } = this.#view.state.selection;
+    // up to its last letter, and not to the first after it: between the two may be a mark
+    const last = from < to && $to.nodeBefore?.isText ? 1 : 0, place = this.#placed(from, to - last);
+    place.to += last;
+    if (place.from < place.to) this.emit('comment', place);
   }
 
   /** Tells where the writer is. */
   #say(away = false) {
     let place: RtPlace | null = null;
     if (!away && this.#view.hasFocus() && this.#mode === 'visual') {
-      const { doc, selection } = this.#view.state;
-      const value = lf(this.#value), crlf = value.length !== this.#value.length;
-      const at = (pos: number) => {
-        const offset = this.#text.offsetOf(doc, value, pos);
-        return crlf ? offset + (value.slice(0, offset).match(/\n/g)?.length ?? 0) : offset;
-      };
-      place = { from: at(selection.anchor), to: at(selection.head) };
+      const { anchor, head } = this.#view.state.selection;
+      place = this.#placed(anchor, head);
     }
     const said = JSON.stringify(place);
     if (said === this.#place) return;
@@ -536,6 +562,8 @@ export class RtVisual extends RtVisualComponent {
     this.emit('mode', mode);
     if (mode === 'visual') {
       this.#take();
+      // (what was marked meanwhile, and where the others are by now)
+      this.#draw();
       this.#follow();
       requestAnimationFrame(() => this.#view.focus());
     } else {
@@ -579,6 +607,7 @@ export class RtVisual extends RtVisualComponent {
       const name = el.dataset.rtCommand!;
       if (name === 'style') (el as HTMLSelectElement).value = style;
       else if (Object.hasOwn(STEPS, name)) el.setAttribute('aria-disabled', String(!this.#step(name)));
+      else if (name === 'comment') el.setAttribute('aria-disabled', String(state.selection.empty));
       else if (name !== 'divider' && name !== 'file' && name !== 'insert') el.setAttribute('aria-pressed', String(on.has(name) || name === `h${style}`));
     }
     // what a cell cannot be or have in it
@@ -611,6 +640,7 @@ export class RtVisual extends RtVisualComponent {
     else if (Object.hasOwn(STEPS, name)) this.#run(this.#command(name));
     else if (name === 'link') this.#openLink();
     else if (name === 'file') this.#choose();
+    else if (name === 'comment') this.#comment();
   }
 
   /** A heading, the nearest the text may have, or plain text again. */

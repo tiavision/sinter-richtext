@@ -79,6 +79,7 @@ export class RtEditor extends RtEditorComponent {
     input.addEventListener('keydown', (e) => {
       if (e.isComposing || e.keyCode === 229 || e.defaultPrevented) return; // an IME's Enter is the IME's
       const mod = MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+      if (this.props.comments && mod && e.altKey && !e.shiftKey && e.code === 'KeyM') { e.preventDefault(); this.#comment(); return; }
       let cmd: Command | undefined;
       const digit = /^Digit([0-6])$/.exec(e.code)?.[1];
       // (Ctrl+Alt writes ² and { on many keyboards)
@@ -110,6 +111,13 @@ export class RtEditor extends RtEditorComponent {
     }, { signal });
 
     input.addEventListener('drop', (e) => this.#came(e, e.dataTransfer), { signal });
+    // the click that puts the cursor in a marked passage
+    input.addEventListener('click', () => {
+      const at = input.selectionStart;
+      if (at !== input.selectionEnd) return;
+      const here = (this.props.marks ?? []).filter((m) => m.from <= at && at < m.to).sort((a, b) => a.to - a.from - (b.to - b.from))[0];
+      if (here) this.emit('mark', here.id);
+    }, { signal });
     // files nobody took, neither the editor nor the app around it: said, and not opened by the browser in the page's place
     for (const type of ['paste', 'drop'] as const) {
       globalThis.addEventListener(type, (e) => {
@@ -218,10 +226,17 @@ export class RtEditor extends RtEditorComponent {
     // where the preview is shown there is nothing to write in
     if (this.props.layout !== 'split' && this.state.tab !== 'write') { this.state.tab = 'write'; requestAnimationFrame(() => this.#do(name)); return; }
     if (name === 'file' && this.props.files) choose(this.props.files, true, (all) => !this.#stop.signal.aborted && this.#hand(all));
+    else if (name === 'comment') this.#comment();
     else if (name === 'undo' || name === 'redo') {
       input.focus();
       document.execCommand(name);
     } else if (Object.hasOwn(commands, name)) this.#run(commands[name as keyof typeof commands], true);
+  }
+
+  /** A comment on what is selected. */
+  #comment() {
+    const { selectionStart: from, selectionEnd: to } = this.refs.input;
+    if (from < to) this.emit('comment', { from, to });
   }
 
   #waits() {
@@ -246,17 +261,18 @@ export class RtEditor extends RtEditorComponent {
     if (place) this.#reveal();
   }
 
-  /** The others: the text once more, over the textarea, with their cursors in it. */
+  /** The others, and what the app marks: the text once more, over the textarea, with their cursors in it. */
   #draw() {
     const { others, input } = this.refs;
     const cursors = this.props.cursors ?? [];
-    const text = input.value;
-    const now = cursors.length ? JSON.stringify([text, cursors]) : '';
+    const marks = this.props.marks ?? [];
+    const text = input.value, some = cursors.length + marks.length > 0;
+    const now = some ? JSON.stringify([text, cursors, marks]) : '';
     if (now === this.#drawn) return;
     this.#drawn = now;
     const inside = (n: number) => Math.max(0, Math.min(n, text.length));
     const all = cursors.map((c) => ({ ...c, since: this.#moves.since(c, text), from: inside(Math.min(c.from, c.to)), to: inside(Math.max(c.from, c.to)), at: inside(c.to) }));
-    const cuts = [...new Set([0, text.length, ...all.flatMap((c) => [c.from, c.to])])].sort((a, b) => a - b);
+    const cuts = [...new Set([0, text.length, ...all.flatMap((c) => [c.from, c.to]), ...marks.flatMap((m) => [inside(m.from), inside(m.to)])])].sort((a, b) => a - b);
     const nodes: Node[] = [];
     cuts.forEach((from, i) => {
       for (const c of all) if (c.at === from) nodes.push(flag(c, c.since));
@@ -265,19 +281,21 @@ export class RtEditor extends RtEditorComponent {
       const part = document.createElement('span');
       part.textContent = text.slice(from, to);
       const who = all.find((c) => c.from <= from && c.to >= to);
+      const over = marks.filter((m) => m.from <= from && m.to >= to);
+      if (over.length) part.className = over.some((m) => m.on) ? 'rt-mark on' : 'rt-mark';
       if (who) {
         part.className = 'rt-selected';
         part.style.setProperty('--rt-of', who.color);
       }
       nodes.push(part);
     });
-    others.replaceChildren(...(cursors.length ? nodes : []));
+    others.replaceChildren(...(some ? nodes : []));
     this.#fit();
   }
 
   /** Lays the unseen text out as the textarea does its own. */
   #fit() {
-    if (!this.props.cursors?.length) return;
+    if (!this.props.cursors?.length && !this.props.marks?.length) return;
     const { others, input } = this.refs;
     asIn(input, others);
     others.style.left = `${input.clientLeft}px`;

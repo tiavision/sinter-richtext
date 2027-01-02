@@ -1,5 +1,5 @@
 // The editors' words in German, as an app that shows another language gives them.
-import type { RtCursor, RtLead, RtText } from '@tiavision/sinter-richtext';
+import type { RtCursor, RtLead, RtMark, RtText } from '@tiavision/sinter-richtext';
 
 const GERMAN: RtText = {
   write: 'Schreiben',
@@ -25,6 +25,7 @@ const GERMAN: RtText = {
   outdent: 'Ausrücken',
   moveUp: 'Hinauf',
   moveDown: 'Hinunter',
+  comment: 'Kommentieren',
   ctrl: 'Strg',
   shift: 'Umschalt',
   insert: 'Einfügen',
@@ -109,3 +110,7 @@ export const alice = (text: string, word: string): RtCursor[] => {
 
 /** Where the page's own addresses lead: a page kept by its id. */
 export const lead = (href: string): RtLead | null => (href.startsWith('entry:') ? { name: 'Page: Potatoes', href: '/split.html' } : null);
+
+/** The passages of `text` that are `words`, by their ids; `open` is the one that stands out. */
+export const marked = (text: string, words: Record<string, string>, open: string): RtMark[] =>
+  Object.entries(words).map(([id, w]) => ({ id, from: text.indexOf(w), to: text.indexOf(w) + w.length, on: id === open })).filter((m) => m.from >= 0);
