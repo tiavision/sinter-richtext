@@ -71,6 +71,8 @@ sinter's build puts it in the `vendor` chunk that every page loads. A chunk of i
 | `entries` / `entry` | The app's own things to put in, `{ id, label }[]` (the type `RtEntry`), and the id of the one chosen ([below](#putting-something-in)). |
 | `layout`, `rows` | `<rt-editor>`'s, for the markdown. |
 | `placeholder`, `required`, `disabled`, `maxlength`, `describedby`, `invalid` | As `<rt-editor>`'s. `maxlength` counts the markdown; past it a message says by how much, and nothing is cut. |
+| `marks` / `mark` | Passages the app marks (`RtMark[]`), and the id of one that was clicked ([below](#marked-passages-and-comments)). |
+| `comments` / `comment` | A button for a comment on what is selected, and where that is ([below](#marked-passages-and-comments)). |
 | `text` | The words, for another language ([below](#another-language)). |
 | slot `preview` | `<rt-editor>`'s, for the markdown. |
 | slot `toolbar` | Replaces the buttons, over the text and over its markdown. An element with `data-rt-command="…"` runs that command and gets `aria-pressed`. A `<select data-rt-command="style">` with the values `p`, `1` to `6` and `code` says what the line is, and changes it. A button (or a group of them) with `data-rt-touch` is there on a touch screen only, with `data-rt-touch="list"` only in a list, with `"text"` only outside of lists and tables; write it `hidden`. |
@@ -85,6 +87,7 @@ step that cannot be done now has `aria-disabled`.
 | Ctrl/⌘+B, I, E, K | Bold, italic, code, a link |
 | Ctrl/⌘+Shift+X, 7, 8, 9 | Strikethrough, a numbered list, a bulleted one, a task list |
 | Ctrl/⌘+Alt+1 to 6, and 0 | A heading of that level, and text again (also Ctrl+Shift, but on a Mac) |
+| Ctrl/⌘+Alt+M | With `comments`: a comment on what is selected |
 | Ctrl/⌘+Z, Shift+Z or Y | Undo, redo, also of what was done in the other view: all that was written in the markdown is one step in the text |
 | Alt+↑, ↓ | Move the line or the item |
 | Enter, Tab, Shift+Tab | In a list: the next item, further in, further out; Tab does not leave a list or a table |
@@ -284,6 +287,21 @@ A cursor is a line in its color; the name shows for a few seconds after a move, 
 get to the others is the app's part. They count in the text of that moment, so an app whose texts change meanwhile sends
 them relative to the letters around them (Yjs has relative positions for this).
 
+### Marked passages and comments
+
+Both editors can mark passages, such as those somebody has commented on. `marks` has their places in the markdown, as
+`cursors` has those of people, and the event `mark` says which one was clicked (the shortest, where several overlap):
+
+```html
+<rt-visual data-sn-model="draft" data-sn-with="{ label: 'Text', comments: true, marks: [{ id: 'a', from: 10, to: 24, on: open === 'a' }] }"
+           data-sn-on-mark="open = $event.detail" data-sn-on-comment="app.ask($event.detail)"></rt-visual>
+```
+
+The one with `on` stands out. With `comments` there is a button, and Ctrl/⌘+Alt+M, that asks for a comment on what is
+selected: the event `comment` says where that is (`{ from, to }`). The editor keeps no comments and changes nothing in the text. While
+one writes, a mark stays at its words; the app moves the places along in the text it keeps, with `textChanges` and
+`movePosition`. `--rt-mark`, set on the page or around the editor, is their color.
+
 ### Another language
 
 The names of the buttons, the link's fields and every other word of the editors are English. `text` replaces them, in
@@ -416,6 +434,7 @@ sinter/
     address.ts           the addresses a link takes
     paste.ts             pasted text that is markdown
     waiting.ts           the places of files on their way
+    marks.ts             passages the app marks
   index.ts               the entry: the commands, insertMarkdown and placeFile
   sinter.types.ts        the components' types
 fixtures/                pages using the editors: tabs, split, a form with its own toolbar, the visual editor

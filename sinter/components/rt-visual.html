@@ -24,6 +24,9 @@
   - text: the words, for another language (RtText; English by default); the markdown's <rt-editor> gets them too.
   - cursors: others who write in the text (RtCursor), shown at their places in the markdown, by name and color.
   - its event `cursor`: where the writer is in the markdown (RtPlace), to tell the others; null when they leave.
+  - marks: passages the app marks (RtMark), at their places in the markdown; its event `mark` has the id of one that was
+    clicked.
+  - comments: a button, and Ctrl+Alt+M, for a comment on what is selected: the event `comment` says where that is (RtPlace).
   - lead: what the card at a link says of its address (RtLead): the place in words, and what "Open" opens; for addresses
     of the app's own.
   - files: the files the app takes, as an `<input type="file">`'s `accept`; its event `files` hands over those that were
@@ -43,7 +46,7 @@
     a <select data-rt-command="style"> with the values p, 1 to 6 and code says what the line is. One with
     `data-rt-touch` is there on a touch screen only: anywhere, or only in a list (`list`) or outside of one (`text`).
 -->
-<template data-sn-props="{ value: string; label: string; mode?: 'visual' | 'markdown'; fixed?: boolean; allow?: RtFormat[]; levels?: number[]; links?: RtLink[]; languages?: RtLanguage[]; sizes?: RtSize[]; complete?: boolean; layout?: 'tabs' | 'split'; placeholder?: string; rows?: number; required?: boolean; disabled?: boolean; maxlength?: number; describedby?: string; invalid?: boolean; text?: Partial<RtText>; cursors?: RtCursor[]; lead?: (href: string) => RtLead | null; files?: string; entries?: RtEntry[] }" data-sn-emits="{ entry: string; change: string; cursor: RtPlace | null; mode: 'visual' | 'markdown'; files: RtFiles }">
+<template data-sn-props="{ value: string; label: string; mode?: 'visual' | 'markdown'; fixed?: boolean; allow?: RtFormat[]; levels?: number[]; links?: RtLink[]; languages?: RtLanguage[]; sizes?: RtSize[]; complete?: boolean; layout?: 'tabs' | 'split'; placeholder?: string; rows?: number; required?: boolean; disabled?: boolean; maxlength?: number; describedby?: string; invalid?: boolean; text?: Partial<RtText>; cursors?: RtCursor[]; marks?: RtMark[]; comments?: boolean; lead?: (href: string) => RtLead | null; files?: string; entries?: RtEntry[] }" data-sn-emits="{ entry: string; change: string; cursor: RtPlace | null; mark: string; comment: RtPlace; mode: 'visual' | 'markdown'; files: RtFiles }">
   <div class="rv" data-rt-editor data-sn-state="{ chosen: '', form: '', named: false, words: '', card: '', says: '', width: /** @type {number | null} */ (null), opens: '', waits: '', refused: '', inLink: false, to: '', href: '', wrong: false, over: 0, merged: false, menu: '', menuOf: '', popId: 0, now: '', items: [], busy: '', sheet: false, across: 0, down: 0, squares: [] }">
     <div class="field" data-sn-class="{ off: disabled, md: (chosen || mode) === 'markdown' }">
       <div class="bar" data-sn-ref="bar" data-sn-class="{ alone: fixed }">
@@ -88,6 +91,7 @@
               <template data-sn-if="!allow || allow.includes('quote')"><button type="button" data-rt-command="quote" data-sn-attr="{ 'aria-label': text?.quote ?? 'Quote', title: text?.quote ?? 'Quote' }"><rt-icon data-sn-with="{ name: 'quote' }"></rt-icon></button></template>
             </span>
             <template data-sn-if="files || entries?.length || !allow || allow.some((f) => f === 'table' || f === 'divider' || f === 'codeBlock' || f === 'quote')"><button type="button" class="own" data-rt-command="insert" aria-haspopup="menu" data-sn-attr="{ 'aria-label': text?.insert ?? 'Insert', title: text?.insert ?? 'Insert' }"><rt-icon data-sn-with="{ name: 'insert' }"></rt-icon></button></template>
+            <template data-sn-if="comments"><button type="button" class="own" data-rt-command="comment" data-sn-attr="{ 'aria-label': text?.comment ?? 'Comment', title: (text?.comment ?? 'Comment') + ' (' + (text?.ctrl ?? 'Ctrl') + '+Alt+M)' }"><rt-icon data-sn-with="{ name: 'comment' }"></rt-icon></button></template>
             <span class="group own" data-rt-touch="text" hidden>
               <button type="button" data-rt-command="moveUp" data-sn-attr="{ 'aria-label': text?.moveUp ?? 'Move up', title: text?.moveUp ?? 'Move up' }"><rt-icon data-sn-with="{ name: 'moveUp' }"></rt-icon></button>
               <button type="button" data-rt-command="moveDown" data-sn-attr="{ 'aria-label': text?.moveDown ?? 'Move down', title: text?.moveDown ?? 'Move down' }"><rt-icon data-sn-with="{ name: 'moveDown' }"></rt-icon></button>
@@ -137,7 +141,7 @@
       <div class="text" data-sn-ref="host" data-sn-show="(chosen || mode) !== 'markdown'" data-sn-attr="{ 'data-placeholder': placeholder }"></div>
       <template data-sn-if="(chosen || mode) === 'markdown'">
         <div class="source">
-          <rt-editor data-sn-with="{ value, label, layout, placeholder, rows, required, disabled, maxlength, describedby, invalid, text, cursors, files, bare: true }">
+          <rt-editor data-sn-with="{ value, label, layout, placeholder, rows, required, disabled, maxlength, describedby, invalid, text, cursors, marks, comments, files, bare: true }">
             <slot name="preview" slot="preview"><p class="empty" data-sn-text="text?.empty ?? 'Nothing to preview.'"></p></slot>
           </rt-editor>
         </div>
@@ -392,7 +396,7 @@
     .tools:has(.own) { column-gap: 2px; }
     .tools .group.own:not([hidden]) { display: contents; }
     .tools > .group:not(.own) { margin-inline-end: 8px; }
-    .own[data-rt-command='insert'] { order: 1; }
+    .own:is([data-rt-command='insert'], [data-rt-command='comment']) { order: 1; }
     .own :is([data-rt-command='bulletList'], [data-rt-command='orderedList'], [data-rt-command='taskList']) { order: 2; }
     .own [data-rt-command='link'] { order: 3; }
     .own :is([data-rt-command='bold'], [data-rt-command='italic']) { order: 4; }
@@ -450,6 +454,10 @@
   }
   .low > .rt-name::before { bottom: auto; top: 100%; border-radius: 0 3px 3px; }
   .rt-cursor:hover .rt-name::before { animation: none; opacity: 1; }
+  /* a passage the app marks */
+  .rt-mark { background: color-mix(in srgb, var(--rt-mark, #e0a800) 24%, transparent); text-decoration: underline 2px color-mix(in srgb, var(--rt-mark, #e0a800) 75%, transparent); text-underline-offset: 0.2em; }
+  .rt-mark { cursor: pointer; }
+  .rt-mark.on { background: color-mix(in srgb, var(--rt-mark, #e0a800) 50%, transparent); }
   .rt-selected { background: color-mix(in srgb, var(--rt-of) 22%, transparent); }
   @keyframes rt-name { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
   .text[data-empty]::before { content: attr(data-placeholder); position: absolute; padding: 10px 12px; line-height: 1.5; opacity: 0.6; pointer-events: none; }

@@ -844,6 +844,51 @@ test('visual and markdown: shows others where they are, and they stay at their w
   await check();
 });
 
+/** What is marked on the screen, and what of it stands out. */
+const marked = (p: Page) => p.$$eval('#marks .ProseMirror .rt-mark', (all) => {
+  const text = (of: Element[]) => of.map((el) => el.textContent).join('|');
+  return { all: text(all), on: text(all.filter((el) => el.classList.contains('on'))) };
+});
+
+test('visual and markdown: marks passages, says which was clicked, and asks for a comment on what is selected', async () => {
+  const { page: p, check } = await open('visual.html');
+  await p.waitForSelector('.rt-mark');
+  expect(await marked(p)).toEqual({ all: 'open on |Monday| at| nine|cake|Bring', on: '' });
+  // the shorter of two at one place
+  await p.click('#marks .rt-mark:text-is("Monday")');
+  await p.waitForFunction(() => document.querySelector('#opened')!.textContent === 'day');
+  expect((await marked(p)).on).toBe('Monday| at');
+  await p.click('#marks .rt-mark >> text=cake');
+  await p.waitForFunction(() => document.querySelector('#opened')!.textContent === 'list');
+  // they stay at their words, and are no part of the text
+  await p.click('#marks .ProseMirror h1');
+  await p.keyboard.press('End');
+  await p.keyboard.type('s for us');
+  expect(await marked(p)).toEqual({ all: 'open on |Monday| at| nine|cake|Bring', on: 'cake|Bring' });
+  expect(await p.textContent('#plan')).toBe('# Plans for us\n\nWe open on **Monday** at nine.\n\n- Bring cake\n- Bring tea\n');
+  expect(await p.textContent('#opened')).toBe('list');
+
+  const comment = '#marks [data-rt-command=comment]';
+  expect(await p.getAttribute(comment, 'aria-disabled')).toBe('true');
+  await p.dblclick('#marks .rt-mark:text-is("Monday")');
+  await p.waitForSelector(`${comment}[aria-disabled=false]`);
+  await p.click(comment);
+  await p.waitForFunction(() => document.querySelector('#said')!.textContent === 'Monday');
+
+  await p.click('#marks [data-rt-mode=markdown]');
+  await p.waitForSelector('#marks .others .rt-mark.on');
+  expect(await p.$$eval('#marks .others .rt-mark', (all) => all.map((el) => el.textContent))).toEqual(['open on ', '**Monday** at', ' nine', 'cake\n- Bring']);
+  await p.$eval('#marks textarea', (t) => { const el = t as HTMLTextAreaElement, at = el.value.indexOf('tea'); el.focus(); el.setSelectionRange(at, at + 3); });
+  await p.keyboard.press(`${MOD}+Alt+KeyM`);
+  await p.waitForFunction(() => document.querySelector('#said')!.textContent === 'tea');
+  await press(p, '#none');
+  await p.waitForFunction(() => !document.querySelector('#marks .others .rt-mark'));
+  await p.click('#marks [data-rt-mode=visual]');
+  await p.waitForSelector('#marks .ProseMirror:visible');
+  await p.waitForFunction(() => !document.querySelector('#marks .ProseMirror .rt-mark'));
+  await check();
+});
+
 // (an IME is played with Chromium's own protocol: no other browser has one)
 one.runIf(ENGINE === 'chromium')('a word being composed is not cut short by somebody else\'s edit, and both are kept', async () => {
   for (const mode of ['visual', 'markdown']) {

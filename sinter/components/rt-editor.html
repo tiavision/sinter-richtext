@@ -20,6 +20,9 @@
   - text: the words, for another language (RtText; English by default).
   - cursors: others who write in the text (RtCursor), shown at their places in the markdown, by name and color.
   - its event `cursor`: where the writer is in the markdown (RtPlace), to tell the others; null when they leave.
+  - marks: passages the app marks (RtMark), at their places in the markdown; its event `mark` has the id of one that was
+    clicked.
+  - comments: a button, and Ctrl+Alt+M, for a comment on what is selected: the event `comment` says where that is (RtPlace).
   - files / its event: the files the app takes (an `accept`), and those that were pasted, dropped or chosen; `placeFile`
     puts in what stands for one, at the cursor.
   - bare: no buttons and no frame, inside an editor that has both (<rt-visual>).
@@ -27,7 +30,7 @@
   - slot toolbar: replaces the buttons; any element with `data-rt-command="bold"` (a CommandName) runs
     that command, so an app's own buttons keep the keys and the undo.
 -->
-<template data-sn-props="{ value: string; label: string; layout?: 'tabs' | 'split'; placeholder?: string; rows?: number; required?: boolean; disabled?: boolean; maxlength?: number; describedby?: string; invalid?: boolean; text?: Partial<RtText>; cursors?: RtCursor[]; files?: string; bare?: boolean }" data-sn-emits="{ change: string; cursor: RtPlace | null; files: RtFiles }">
+<template data-sn-props="{ value: string; label: string; layout?: 'tabs' | 'split'; placeholder?: string; rows?: number; required?: boolean; disabled?: boolean; maxlength?: number; describedby?: string; invalid?: boolean; text?: Partial<RtText>; cursors?: RtCursor[]; marks?: RtMark[]; comments?: boolean; files?: string; bare?: boolean }" data-sn-emits="{ change: string; cursor: RtPlace | null; mark: string; comment: RtPlace; files: RtFiles }">
   <div class="rt" data-rt-editor data-sn-state="{ tab: 'write', holding: false, held: '', waits: '', refused: '' }" data-sn-class="{ split: layout === 'split', bare }">
     <div class="bar" data-sn-ref="bar" data-sn-show="!bare || layout !== 'split'">
       <template data-sn-if="layout !== 'split'">
@@ -50,6 +53,7 @@
             <button type="button" data-rt-command="code" data-sn-attr="{ 'aria-label': text?.code ?? 'Code', title: (text?.code ?? 'Code') + ' (' + (text?.ctrl ?? 'Ctrl') + '+E)' }"><rt-icon data-sn-with="{ name: 'code' }"></rt-icon></button>
             <button type="button" data-rt-command="link" data-sn-attr="{ 'aria-label': text?.link ?? 'Link', title: (text?.link ?? 'Link') + ' (' + (text?.ctrl ?? 'Ctrl') + '+K)' }"><rt-icon data-sn-with="{ name: 'link' }"></rt-icon></button>
             <template data-sn-if="files"><button type="button" data-rt-command="file" data-sn-attr="{ 'aria-label': text?.file ?? 'File', title: text?.file ?? 'File' }"><rt-icon data-sn-with="{ name: 'file' }"></rt-icon></button></template>
+            <template data-sn-if="comments"><button type="button" data-rt-command="comment" data-sn-attr="{ 'aria-label': text?.comment ?? 'Comment', title: (text?.comment ?? 'Comment') + ' (' + (text?.ctrl ?? 'Ctrl') + '+Alt+M)' }"><rt-icon data-sn-with="{ name: 'comment' }"></rt-icon></button></template>
           </span>
           <span class="own group">
             <button type="button" data-rt-command="bulletList" data-sn-attr="{ 'aria-label': text?.bulletList ?? 'Bulleted list', title: (text?.bulletList ?? 'Bulleted list') + ' (' + (text?.ctrl ?? 'Ctrl') + '+' + (text?.shift ?? 'Shift') + '+8)' }"><rt-icon data-sn-with="{ name: 'bulletList' }"></rt-icon></button>
@@ -67,7 +71,7 @@
     </div>
     <div class="panes" data-sn-ref="panes">
       <textarea data-sn-ref="input" spellcheck="true" data-sn-show="layout === 'split' || tab === 'write'" data-sn-attr="{ value: holding ? held : value, placeholder, rows: rows ?? 8, required, disabled, maxlength, 'aria-label': label, 'aria-describedby': describedby, 'aria-invalid': invalid ? 'true' : null }" data-sn-on-input="!holding && emit('change', $el.value)"></textarea>
-      <div class="others" aria-hidden="true" data-sn-show="!!cursors?.length && (layout === 'split' || tab === 'write')"><div data-sn-ref="others"></div></div>
+      <div class="others" aria-hidden="true" data-sn-show="!!(cursors?.length || marks?.length) && (layout === 'split' || tab === 'write')"><div data-sn-ref="others"></div></div>
       <template data-sn-if="layout === 'split' || tab === 'preview'">
         <div class="preview" aria-live="off" data-sn-ref="preview" data-sn-attr="{ tabindex: layout === 'split' ? '0' : null, role: layout === 'split' ? 'region' : null, 'aria-label': layout === 'split' ? (text?.previewOf ? text.previewOf(label) : label + ': preview') : null }"><slot name="preview"><p class="empty" data-sn-text="text?.empty ?? 'Nothing to preview.'"></p></slot></div>
       </template>
@@ -178,7 +182,7 @@
     /* the editor's own buttons: first what one needs most, as <rt-visual> has them */
     .tools:has(.own) { column-gap: 2px; }
     .tools .own { display: contents; }
-    .own [data-rt-command='file'] { order: 1; margin-inline-end: 8px; }
+    .own :is([data-rt-command='file'], [data-rt-command='comment']) { order: 1; margin-inline-end: 8px; }
     .own :is([data-rt-command='bulletList'], [data-rt-command='orderedList'], [data-rt-command='taskList']) { order: 2; }
     .own [data-rt-command='link'] { order: 3; margin-inline-start: 8px; }
     .own :is([data-rt-command='bold'], [data-rt-command='italic']) { order: 4; }
@@ -212,6 +216,9 @@
   }
   .low > .rt-name::before { bottom: auto; top: 100%; border-radius: 0 3px 3px; }
   .rt-cursor:hover .rt-name::before { animation: none; opacity: 1; }
+  /* a passage the app marks */
+  .rt-mark { background: color-mix(in srgb, var(--rt-mark, #e0a800) 24%, transparent); text-decoration: underline 2px color-mix(in srgb, var(--rt-mark, #e0a800) 75%, transparent); text-underline-offset: 0.2em; }
+  .rt-mark.on { background: color-mix(in srgb, var(--rt-mark, #e0a800) 50%, transparent); }
   .rt-selected { background: color-mix(in srgb, var(--rt-of) 22%, transparent); }
   @keyframes rt-name { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
   /* the text again, unseen, over the textarea: what is drawn in it is at the same place */
